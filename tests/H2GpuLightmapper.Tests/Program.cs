@@ -56,6 +56,7 @@ namespace H2GpuLightmapper.Tests
             tests.AddRange(ProgressTests.All());        // 0.6.12: the live progress bar / time left
             tests.AddRange(SingleCaptureTests.All());   // 1.4.0: light probes on the lightmap bake's own capture
             tests.AddRange(SeamStitchTests.All());      // 1.5: the EXPERIMENTAL seam stitch (switch + mode)
+            tests.AddRange(CapturelessTests.All());     // r31 (dev): the bake from the tags, its route rule and the switches
 
             int pass = 0, fail = 0, skip = 0;
             var sw = Stopwatch.StartNew();

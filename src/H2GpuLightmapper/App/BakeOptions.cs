@@ -61,6 +61,15 @@ namespace H2GpuLightmapper.App
         /// -Responsive (the engine splits its GPU work into short pieces; the lightmap is identical, the bake takes longer). Default off:
         /// the argv is then byte-identical to before this option existed. Not remembered between launches (like every bake option).</summary>
         public bool Responsive;
+        /// <summary>r31 (dev) Advanced settings "Use the old capture path (slower)" / CLI --capture-path: no tags-only chain; the bake makes its capture with
+        /// the 2004 tool exactly as 1.5.1 does. Off (the default) = the tags-only chain makes the capture's run folder from the tags and the bake program runs
+        /// with -SkipCapture; when the chain refuses or fails, the bake falls back to the capture path by itself (one line in the log says why).</summary>
+        public bool CapturePath;
+        public const string CapturePathLabel = "Use the old capture path (slower)";
+        public const string CapturePathTip = "Makes the capture with the 2004 tool, as version 1.5.1 did, instead of building it from your tags. The lightmap is the same; the bake takes longer. "
+            + "Use it only if a bake from the tags gives you trouble.";
+        /// <summary>r31 (dev) CLI --no-overlap: the bake program starts only after the whole tags-only chain is done (no overlap with chain steps 21-23).</summary>
+        public bool NoOverlap;
         /// <summary>W2 (0.6.3) Advanced settings "2004 Exact Vertex Lighting?" / CLI --exact-vertex-lighting: every gpu_bake that writes the tags gets
         /// -ExactVertexLighting (the direct writer re-runs the CPU's 7-probe per-vertex visibility gate, so vertex-lit records match the 2004 tool
         /// more closely; the tag writer is about 2 minutes slower on cyclotron). Default off: the argv is then byte-identical to before.</summary>
@@ -443,6 +452,8 @@ namespace H2GpuLightmapper.App
             s += "   AO " + (Ao ? string.Format(CultureInfo.InvariantCulture, "on (strength {0}, exponent {1})", AoStrength, AoExponent) : "off");
             if (AoForce) s += " (again: forced)";
             s += "   capture " + (ReuseCapture ? "reuse" : "new");
+            if (CapturePath) s += " (old capture path)";
+            if (NoOverlap) s += "   no overlap";
             s += "   " + (StageOnly ? "stage only (no tags written)" : "install");
             if (Responsive) s += "   responsive on";
             if (ExactVertexLighting) s += "   exact vertex lighting on";

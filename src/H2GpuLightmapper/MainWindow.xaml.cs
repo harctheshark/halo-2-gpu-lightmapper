@@ -142,6 +142,7 @@ namespace H2GpuLightmapper
                         case "widefill": FillWideHolesCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "rebakehint": RebakeHintCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "directsamples": DirectSamplesCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
+                        case "capturepath": CapturePathCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                     }
                 }
                 UpdateOptionUi();
@@ -782,6 +783,7 @@ namespace H2GpuLightmapper
             o.ReuseCapture = ReuseCheck.IsChecked == true && ReuseCheck.IsEnabled && o.Mode != BakeMode.SeamStitch;     // 1.5: Seam stitch only makes no capture
             o.StageOnly = StageOnlyCheck.IsChecked == true;
             o.Responsive = ResponsiveCheck.IsChecked == true;        // X2
+            o.CapturePath = CapturePathCheck.IsChecked == true;      // r31: "Use the old capture path (slower)" -> no tags-only chain
             o.ExactVertexLighting = ExactVertexCheck.IsChecked == true;        // W2 (0.6.3): "2004 Exact Vertex Lighting?" -> gpu_bake -ExactVertexLighting
             o.StitchSeams = StitchSeamsCheck.IsChecked == true;                // 1.5: "Stitch lightmap seams (Experimental)" -> gpu_bake -StitchSeams
             o.SceneryPermutationFix = SceneryPermCheck.IsChecked == true && SceneryPermCheck.IsEnabled;     // engine-gated: a greyed box is never passed on

@@ -167,6 +167,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--glw')
     ap.add_argument('--with-custom-engine', action='store_true')
+    ap.add_argument('--allow-pending-gates', action='store_true')
     ap.add_argument('--skip-stage', action='store_true', help='reuse build\\s19\\stage and build\\s19\\payload (exe only)')
     ap.add_argument('--skip-exe', action='store_true')
     a = ap.parse_args(argv)
@@ -182,6 +183,8 @@ def main(argv=None):
             args += ['--glw', a.glw]
         if a.with_custom_engine:
             args += ['--with-custom-engine']
+        if a.allow_pending_gates:
+            args += ['--allow-pending-gates']
         rc, out, s = run(args)
         print(out.rstrip())
         steps['stage'] = {'rc': rc, 'seconds': round(s, 1)}

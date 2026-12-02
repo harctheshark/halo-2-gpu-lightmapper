@@ -1,0 +1,29 @@
+# title: U2c lmw_tagio: the checksum the tool holds in memory (r25 fix_skel d / 41_01), on top of U2b
+# source: engine_v373/v043-tagwriter/lmw_tagio.py
+# base-md5: b069e88ded71f575550b344cbdf912bc
+# result-md5: 14b952eb30df14099dc3c4ea7d5f7e6d
+--- a/engine_v373/v043-tagwriter/lmw_tagio.py
++++ b/engine_v373/v043-tagwriter/lmw_tagio.py
+@@ -773,6 +773,22 @@
+         rb = W.block('root')
+         W.expect_fields(rb, {'import info': 0, 'collision materials': 16})    # +12 = the 4-byte structure checksum
+         self.checksum = struct.unpack_from('<I', data, rb.data + 12)[0]
++        # r25 fix_skel (d): the checksum the TOOL holds in memory and writes into the lightmap group. The sbsp load postprocess
++        # sub_59DBEE (0x59DC0F-0x59DC2B) REPLACES root+0x0C by sub_582AE8(import_info[0]) = the XOR of the 4-byte chunks of the
++        # 'import date' string (+260) when the root import info block has an element; otherwise the file value stays (0 on
++        # forerunner_sample: the tool's group is 0 although every cluster copy holds 12081304) [ASM + MEAS 10/10 tool skeletons].
++        self.runtime_checksum = self.checksum
++        if W.has('root[0].import info'):
++            ib = W.block('root[0].import info')
++            if ib.count:
++                s = bytes(data[ib.data + 260: ib.data + 292]).split(b'\0', 1)[0]
++                v, buf = 0, bytearray(8)
++                for i in range(0, len(s), 4):
++                    ch = s[i:i + 4]
++                    buf[:len(ch)] = ch
++                    buf[len(ch)] = 0
++                    v ^= struct.unpack_from('<I', buf, 0)[0]
++                self.runtime_checksum = v
+         self.ncl = W.count('root[0].clusters')
+         self.ndef = W.count('root[0].instanced geometries definitions')
+         self.ninst = W.count('root[0].instanced geometry instances')

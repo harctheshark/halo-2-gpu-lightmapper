@@ -335,6 +335,22 @@ namespace H2GpuLightmapper.Core.Run
             SaveStatus();
         }
 
+        /// <summary>r31: stops the running process tree WITHOUT a cancel of the run (the bake program of a bake from the tags whose chain failed: the
+        /// run goes on with the capture path). Never during a tag write. Returns true when a process was stopped.</summary>
+        public bool StopCurrent(string why)
+        {
+            JobProcess jp;
+            lock (_lock)
+            {
+                jp = _current;
+                if (jp == null) return false;
+                if ((_currentSpec != null && _currentSpec.TagWrite) || (_parser != null && _parser.InTagWrite)) return false;
+            }
+            Shell("stopping " + (_currentSpec != null ? _currentSpec.Name : "the running process") + ": " + why);
+            jp.Terminate(1);
+            return true;
+        }
+
         private void TerminateCurrent()
         {
             JobProcess jp;

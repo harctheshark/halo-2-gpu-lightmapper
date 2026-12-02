@@ -77,6 +77,8 @@ namespace H2GpuLightmapper.Pipeline
         /// capture is made (or was made: a reuse) with the probes' sky cube, the lightmap gpu_bake gets -KeepLattice, the probe driver gets the lightmap worker
         /// with --skip-capture --reuse-lattice, and there is no probe worker. Decided by the session (engine-gated).</summary>
         public bool SingleCapture;
+        /// <summary>r31: the captureless decision (TagChain.Decide); null = not decided (the capture path, as before).</summary>
+        public TagChainPlan TagChain;
     }
 
     public static class BakePlanner
@@ -132,6 +134,18 @@ namespace H2GpuLightmapper.Pipeline
             if (o.SceneryPermutationFix) a.Add("-" + BakeOptions.SceneryPermutationFixSwitch);
             // 1.4.0 "Fill wide dark holes": the engine's opt-in parameter (engine-gated like the switch above). Unticked = no byte of the argv changes.
             if (o.FillWideHoles) { a.Add("-" + BakeOptions.FillWideHolesParam); a.Add(BakeOptions.FillWideHolesPasses.ToString(CultureInfo.InvariantCulture)); }
+            return a;
+        }
+
+        /// <summary>r31: the capture path's bake argv with -SkipCapture where GpuBakeArgs puts it (right after -Quality Q, or after -WriteBack).</summary>
+        public static List<string> WithSkipCapture(IList<string> args)
+        {
+            var a = new List<string>(args);
+            if (a.Contains("-SkipCapture")) return a;
+            int q = a.IndexOf("-Quality");
+            int at = q >= 0 ? q + 2 : a.Count;
+            if (at < a.Count && a[at] == "-WriteBack") at++;
+            a.Insert(Math.Min(at, a.Count), "-SkipCapture");
             return a;
         }
 
@@ -288,6 +302,21 @@ namespace H2GpuLightmapper.Pipeline
                     SkyHi = single,
                 });
                 g.Args.AddRange(spec.Args);
+                if (!pi.ReuseLightmap && pi.TagChain != null)
+                {
+                    // r31: the captureless route. The argv above stays the capture path's (the fallback); the session runs the chain first and
+                    // then this argv with -SkipCapture on the chain's run folder
+                    p.Captureless = pi.TagChain;
+                    if (pi.TagChain.Use)
+                    {
+                        g.Title += "; captureless: the tags-only chain makes the capture's files, then -SkipCapture" + (pi.TagChain.Overlap ? " (the bake starts at chain step 20)" : "");
+                        g.Params.Add("captureless", pi.TagChain.ToJson())
+                                .Add("capturelessArgs", WithSkipCapture(g.Args).Cast<object>().ToList())
+                                .Add("ifChainFails", "one line says why, then this step's own argv (the capture path, as 1.5.1) runs on a cleared worker folder");
+                        p.Notes.Add("bake from the tags: the capture's files are made from the tags (no 2004 tool capture, no tool skeleton run); the lightmap is the same");
+                    }
+                    else p.Notes.Add("capture path: " + pi.TagChain.Why);
+                }
                 if (single)
                 {
                     // the capture tool's own switch: one more sky cube (mip 0) beside the gather's; nothing the lightmap reads changes

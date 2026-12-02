@@ -23,7 +23,7 @@ namespace H2GpuLightmapper.Cli
     {
         public const int ExitOk = 0, ExitRefused = 2, ExitFailed = 3, ExitCancelled = 4;
 
-        private static readonly string[] HostValues = { "--payload-dir", "--localappdata", "--alias-localappdata", "--alias-volume-root", "--rt-py", "--dev-h2conv-home" };
+        private static readonly string[] HostValues = { "--payload-dir", "--localappdata", "--alias-localappdata", "--alias-volume-root", "--rt-py", "--dev-h2conv-home", "--dev-tagchain" };
         // --dev-custom: accepted and IGNORED since 0.6.1 (Custom needs no switch; old scripts keep working)
         private static readonly string[] HostSwitches = { "--dev-custom", "--dev-custom-unguarded", "--dev-probes" };
 
@@ -32,7 +32,7 @@ namespace H2GpuLightmapper.Cli
 
   ""H2 GPU Lightmapper.exe"" --cli bake --h2ek DIR --scenario S --bsp B
         [--quality low|super|custom] [--photons N --rays M [--direct-samples K]] [--mode standard|probes|lightmap|ao|stitch]
-        [--ao [--ao-strength X] [--ao-exponent Y]] [--force] [--reuse-capture] [--no-install] [--yes]
+        [--ao [--ao-strength X] [--ao-exponent Y]] [--force] [--reuse-capture] [--capture-path] [--no-overlap] [--no-install] [--yes]
         [--ao-fallback stop|install] [--probes-fallback stop|install] [--install-retries N [--install-retry-wait-s S]]
         [--responsive] [--exact-vertex-lighting] [--scenery-permutation-fix] [--stitch-seams]
         [--dry-run [--json] [--probe-points N] [--assume-vram-mb N [--assume-other-vram-mb N]]]
@@ -125,12 +125,17 @@ namespace H2GpuLightmapper.Cli
   --assume-other-vram-mb N (dry run, with --assume-vram-mb): video memory other programs are assumed to hold. A real run measures it with
   gpucheck and sizes the parts (-MaxCallsPerPart) for what is left when it is more than a normal desktop's 3 GiB.
   --dry-run prints the exact child argv / environment / working folder of every step and starts nothing, writes nothing.
+  Bake from the tags (default for a new lightmap at Super or Custom without AO or light probes): the tags-only chain builds the capture's files from
+  your tags instead of running the 2004 tool, and the bake program skips its capture. The lightmap is the same. If the chain cannot do this map, the
+  bake says why in one line and makes the capture with the tool, as 1.5.1 did. --capture-path = the window's Advanced settings ""Use the old capture
+  path (slower)"": always the tool's capture. --no-overlap: the bake program waits until the whole chain is done (by default it starts while the
+  chain finishes its last steps).
   Exit codes: 0 ok, 2 refused before any write, 3 failed, 4 cancelled.
 
   dev: --worker N --probe-worker M (200-299) [--dev-custom-unguarded] --dev-probes --dev-no-fixes
        --dev-skip-preflight (tool_fast's identity is still checked) --dev-skip-gpucheck
        --reuse-unrecorded --lock-wait-min N --lock-poll-s N --cancel-file F
-       --payload-dir DIR --localappdata DIR --alias-localappdata DIR --alias-volume-root DIR --rt-py DIR";
+       --payload-dir DIR --localappdata DIR --alias-localappdata DIR --alias-volume-root DIR --rt-py DIR --dev-tagchain DIR";
 
         public static int Run(string[] args)
         {
@@ -179,7 +184,7 @@ namespace H2GpuLightmapper.Cli
             return new HostConfig
             {
                 PayloadDir = a.Get("--payload-dir"), LocalAppData = a.Get("--localappdata"), AliasLocalAppData = a.Get("--alias-localappdata"),
-                AliasVolumeRoot = a.Get("--alias-volume-root"), RtPyDir = a.Get("--rt-py"), DevH2convHome = a.Get("--dev-h2conv-home"),
+                AliasVolumeRoot = a.Get("--alias-volume-root"), RtPyDir = a.Get("--rt-py"), DevH2convHome = a.Get("--dev-h2conv-home"), TagChainDir = a.Get("--dev-tagchain"),
                 DevCustomUnguarded = a.Has("--dev-custom-unguarded"), DevProbes = a.Has("--dev-probes"),
             };
         }
@@ -242,6 +247,9 @@ namespace H2GpuLightmapper.Cli
             if (s.HasValue) o.AoStrength = s.Value;
             if (x.HasValue) o.AoExponent = x.Value;
             o.ReuseCapture = a.Has("--reuse-capture");
+            o.CapturePath = a.Has("--capture-path");          // r31: the old capture path (no tags-only chain); Advanced "Use the old capture path (slower)"
+            o.NoOverlap = a.Has("--no-overlap");              // r31: the bake program waits for the whole tags-only chain
+            if (o.NoOverlap && o.CapturePath) a.Errors.Add("--no-overlap is for a bake from the tags (not with --capture-path)");
             o.StageOnly = a.Has("--no-install");
             o.AcceptChangedTags = a.Has("--yes");
             o.AoFallback = a.Choice("--ao-fallback", "stop", "stop", "install") == "install" ? AoFallback.InstallWithoutAo : AoFallback.Stop;
@@ -273,7 +281,7 @@ namespace H2GpuLightmapper.Cli
             var a = ParseFor(args, start + 1,
                 new[] { "--h2ek", "--scenario", "--bsp", "--map", "--map-out", "--vista-out", "--quality", "--photons", "--rays", "--direct-samples", "--mode", "--ao-strength", "--ao-exponent", "--ao-fallback", "--probes-fallback",
                         "--worker", "--probe-worker", "--dev-max-calls", "--probe-points", "--assume-vram-mb", "--assume-other-vram-mb", "--lock-wait-min", "--lock-poll-s", "--cancel-file", "--install-retries", "--install-retry-wait-s", "--dev-simulate-quarantine" },
-                new[] { "--ao", "--force", "--reuse-capture", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" },
+                new[] { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" },
                 new[] { "--sky-cubemap" });
             var o = BakeOptionsFrom(a);
             var so = new SessionOptions

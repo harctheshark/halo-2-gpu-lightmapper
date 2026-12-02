@@ -56,6 +56,14 @@ SP = PS.SP   # tools\strict_patch.py, the hunk engine patch_series loaded
 TOOL = 'stage_engine.py (S1.9)'
 
 
+def _rp(p):
+    """1.6.0: a proof file named in a MANIFEST reason is shown project-relative (an absolute path would carry the builder's profile folder into the exe)"""
+    try:
+        return os.path.relpath(p, L.PROJ).replace(os.sep, '/')
+    except (ValueError, TypeError):
+        return p
+
+
 class Stager:
     def __init__(self, spec, roots, inst_dir, with_custom=False, mutate=None):
         self.spec = spec
@@ -288,8 +296,49 @@ class Stager:
             self._add(a['path'], data, {'kind': 'new', 'role': n['add_role'], 'source': ap, 'label': n['label']})
 
     # ------------------------------------------------------------------ optional Custom engine (gate T3a)
+    def _stage_custom_guarded_production(self, ce):
+        """1.6.0: the production fullgpu pair (41_06: engine_v373\\v041-fullgpu\\fullgpu.exe + fullgpu_rt.exe) is ITSELF the N3 guarded build -- its
+        gather.cpp / gather_rt_host_n3.cpp carry the guard edits (n3_palloc_guard.h; tests/rel160/CUSTOM_ENGINE_160.json records how that was verified), so
+        engine_custom is a byte copy of engine_v373 and there is no second, differently built Custom exe. The record names the md5s this release is
+        proven for; the stage refuses when production changed. Its 'proof' must be PASS (GPU gates), unless --allow-pending-gates (candidate builds)."""
+        rp = L.resolve(ce['record'], self.roots)
+        try:
+            rec = json.load(open(rp, encoding='utf-8'))
+            self._read_source(rp)
+        except (OSError, ValueError) as e:
+            raise Refused('custom_engine: %s: %s' % (rp, e))
+        fg = self.entries.get('engine_v373/v041-fullgpu/fullgpu.exe')
+        rt = self.entries.get('engine_v373/v041-fullgpu/fullgpu_rt.exe')
+        if not fg or fg['md5'] != rec.get('production_fullgpu_md5'):
+            raise Refused('custom_engine: production fullgpu %s is not the recorded %s (%s)' % (fg and fg['md5'], rec.get('production_fullgpu_md5'), rp))
+        if rt and rt['md5'] != rec.get('production_rt_md5'):
+            raise Refused('custom_engine: production fullgpu_rt %s is not the recorded %s (%s)' % (rt['md5'], rec.get('production_rt_md5'), rp))
+        gp = os.path.join(self.roots['GLW'], 'engine_v373', 'v041-fullgpu', 'gather.cpp')
+        _, gm = self._read_source(gp)
+        if gm != rec.get('gather_cpp_md5'):
+            raise Refused('custom_engine: gather.cpp %s is not the recorded %s (%s)' % (gm, rec.get('gather_cpp_md5'), rp))
+        proof = str(rec.get('gpu_identity_proof', ''))
+        pending = not proof.upper().startswith('PASS')
+        if pending:
+            if not getattr(self, 'allow_pending', False):
+                raise Refused('custom_engine: the proof is not PASS yet (%s: %r); a candidate build needs --allow-pending-gates' % (rp, proof))
+            self.warnings.append('CUSTOM ENGINE PROOF PENDING (candidate build): %s' % proof)
+        for dest, rec_ in sorted(list(self.entries.items())):
+            if not dest.startswith('engine_v373/'):
+                continue
+            nd = 'engine_custom/' + dest[len('engine_v373/'):]
+            data = open(os.path.join(self.inst, *dest.split('/')), 'rb').read()
+            r2 = {k: v for k, v in rec_.items() if k not in ('path', 'size', 'md5')}
+            r2['copyOf'] = dest
+            self._add(nd, data, r2)
+        self.notes.append('engine_custom/ = byte copy of engine_v373 (the production fullgpu pair is the N3 guarded build); proof: %s' % proof)
+        return {'shipped': True, 'mode': 'production_is_guarded', 'record': rp, 'proof': proof, 'pending': pending,
+                'guard_md5': fg['md5'], 'guard_rt_md5': rt['md5'] if rt else None}
+
     def stage_custom(self):
         ce = self.spec['inst'].get('custom_engine', {})
+        if ce.get('mode') == 'production_is_guarded' and self.with_custom:
+            return self._stage_custom_guarded_production(ce)
         latest_p = L.resolve(ce['latest'], self.roots)
         if not self.with_custom:
             self.notes.append('engine_custom/ NOT shipped (Custom runs engine_v373 behind the dev flag until gate T3a passes; '
@@ -407,7 +456,7 @@ class Stager:
             if bad:
                 rec.update(reason='the AO engine\'s kernel files match engine_v373, but no neutrality proof covers these binaries (%s: %s %s) -- '
                            're-run tests\\v1_ao_engine (keyed-identical bake + deterministic AO trace) for AO fullgpu %s / production %s'
-                           % (pf, 'missing' if not proof else 'mismatched', ', '.join(bad), (fb or '?')[:8], (fa or '?')[:8]))
+                           % (_rp(pf), 'missing' if not proof else 'mismatched', ', '.join(bad), (fb or '?')[:8], (fa or '?')[:8]))
             else:
                 rec.update(enabled=True, reason=None, proof_date=proof.get('date'), proof_checks=proof.get('checks'))
                 self.notes.append('AO engine in sync: %d kernel files md5-equal, 0 missing (AO fullgpu %s, production %s); neutrality proof %s'
@@ -500,13 +549,13 @@ class Stager:
         if upstreamed:
             rec['upstreamed'] = upstreamed
         if not proof or proof.get('verdict') != 'PASS':
-            rec['reason'] = 'gate T4 has not passed for this engine (%s: %s)' % (pf, 'missing' if not proof else 'verdict %r' % proof.get('verdict'))
+            rec['reason'] = 'gate T4 has not passed for this engine (%s: %s)' % (_rp(pf), 'missing' if not proof else 'verdict %r' % proof.get('verdict'))
         else:
             pfiles = proof.get('files') or {}
             bad = sorted(k for k in now if pfiles.get(k) != now[k])
             if bad:
                 rec['reason'] = ('the T4 proof (%s, %s) does not cover the probe-path files on disk now: %s changed -- re-run tests\\t4 '
-                                 '(Standard super on triplicate vs the CPU super cubes) for them' % (pf, proof.get('date'), ', '.join(bad)))
+                                 '(Standard super on triplicate vs the CPU super cubes) for them' % (_rp(pf), proof.get('date'), ', '.join(bad)))
             else:
                 rec.update(enabled=True, reason=None, proof_date=proof.get('date'), proof_checks=proof.get('checks'))
                 self.notes.append('light probes released by the T4 proof %s (%d probe-path files md5-equal%s; SH light %s%% vs the CPU super cubes)'
@@ -626,7 +675,10 @@ class Stager:
         """every import of a shipped .py resolves (stdlib / numpy / a module shipped where Python will look); no scipy"""
         std = set(getattr(sys, 'stdlib_module_names', ())) | set(sys.builtin_module_names)
         ext_ok = {'numpy'}
-        extra_dirs = [os.path.join(self.inst, 'v043-tagwriter'), os.path.join(self.inst, 'engine_v373', 'v043-tagwriter')]
+        extra_dirs = [os.path.join(self.inst, 'v043-tagwriter'), os.path.join(self.inst, 'engine_v373', 'v043-tagwriter'),
+                      # 1.6.0: the tags-only chain imports its own folders (proto, rng_re, tagwriter) and the engine's tag writer (the driver puts them on the path)
+                      os.path.join(self.inst, 'tagchain', 'proto'), os.path.join(self.inst, 'tagchain', 'rng_re'), os.path.join(self.inst, 'tagchain', 'tagwriter'),
+                      os.path.join(self.inst, 'engine_custom', 'v043-tagwriter')]
         bad, optional, scanned = [], [], 0
         for dest in sorted(self.entries):
             if not dest.endswith('.py'):
@@ -906,6 +958,7 @@ def main(argv=None):
     ap.add_argument('--glw')
     ap.add_argument('--h2root')
     ap.add_argument('--with-custom-engine', action='store_true')
+    ap.add_argument('--allow-pending-gates', action='store_true', help='candidate build: engine_custom proof may be PENDING (a warning, not a refusal)')
     ap.add_argument('--selftest-mutate', help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     L.below_normal()
@@ -937,6 +990,7 @@ def main(argv=None):
             raise Refused('%s exists' % tmp)
         os.makedirs(os.path.join(tmp, 'inst'))
         st = Stager(spec, roots, os.path.join(tmp, 'inst'), a.with_custom_engine, a.selftest_mutate)
+        st.allow_pending = a.allow_pending_gates
         try:
             st.stage_built()        # first: the gpu_bake token is the staged osoy_launch.exe md5
             st.stage_new()

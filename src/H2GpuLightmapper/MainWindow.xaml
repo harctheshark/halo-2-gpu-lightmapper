@@ -225,6 +225,10 @@
                                 <CheckBox x:Name="DirectSamplesCheck" Content="Extra direct light samples (opt-in; set the amount under Custom quality)" Margin="0,4,0,0" Checked="Option_Changed" Unchecked="Option_Changed"
                                           ToolTipService.ShowDuration="30000"
                                           ToolTip="Shows a 'Direct light samples ×' box under Custom quality. Each sun, sky-light and surface-light pass then runs that many times with different random numbers and the results are averaged, which smooths grain in direct light (×4 halves it). Those passes take that many times as long. The result is the same lighting with less grain, but not the 2004 tool's exact noise pattern, so it is off unless you tick this. Gather rays are a separate setting."/>
+                                <!-- r31 (dev): the bake from the tags is the default; this forces the 1.5.1 capture path (BakeOptions.CapturePath; the tooltip is BakeOptions.CapturePathTip) -->
+                                <CheckBox x:Name="CapturePathCheck" Content="Use the old capture path (slower)" Margin="0,4,0,0" Checked="Option_Changed" Unchecked="Option_Changed"
+                                          ToolTipService.ShowDuration="30000"
+                                          ToolTip="Makes the capture with the 2004 tool, as version 1.5.1 did, instead of building it from your tags. The lightmap is the same; the bake takes longer. Use it only if a bake from the tags gives you trouble."/>
                             </StackPanel>
                         </GroupBox>
                         <CheckBox x:Name="StageOnlyCheck" Content="Stage only (don't write tags)" Checked="Option_Changed" Unchecked="Option_Changed"/>

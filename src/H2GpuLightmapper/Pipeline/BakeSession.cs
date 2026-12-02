@@ -1003,6 +1003,7 @@ namespace H2GpuLightmapper.Pipeline
                 Limits = _limits, ProbeWarning = _probeWarning, Precision = _precision, EngineHasCompat = _engineHasCompat,
                 LightmapReuseNote = _o.ReuseCapture ? _reuseNNote : null, ProbeReuseNote = _reuseMNote,
                 SingleCapture = _single,
+                TagChain = _o.IsMapBake ? null : TagChain.Decide(_host, _rt, _o, BakePlanner.NeedsProbes(_o, _points), _n, runDir),
             });
         }
 
@@ -1141,6 +1142,8 @@ namespace H2GpuLightmapper.Pipeline
                 catch (Exception e) { try { run.Shell("runtime check after the bake: " + e.Message); } catch { } }
             }
             // 0.6.4: a write-back fallback is part of the run summary (the bake still ends DONE: the lightmap is written, by the other path)
+            // r31: how the capture was made (from the tags, or the capture path and why) is part of the run summary
+            if (_capturelessNote != null && final == RunState.Done) reason = (reason != null ? reason + "; " : "") + _capturelessNote;
             try
             {
                 var fbs = WriteBackFallbacks;
@@ -1366,6 +1369,19 @@ namespace H2GpuLightmapper.Pipeline
         /// production -WriteBack argv ran instead and was verified: see DirectWriterCannotRun).</summary>
         private bool DoGpuBake(BakePlan plan, PlanStep s)
         {
+            if (s.FreshCapture && plan.Captureless != null && plan.Captureless.Use && s.Params.Has("captureless"))
+            {
+                // r31: the bake from the tags; any refusal or failure -> ONE plain line, a cleared worker folder, then the capture path below (1.5.1)
+                string why = TryCaptureless(plan, s);
+                if (why == null) return true;
+                Run.Warn(TagChain.FallbackPrefix + why + " -- baking with the capture path instead (as 1.5.1)");
+                _capturelessNote = "capture path (the bake from the tags was not used: " + why + ")";
+                lock (Run.Status) { if (_capturelessRec != null) _capturelessRec.Add("used", false).Add("fallback", why); }
+                string clr = ClearFolder(s.CaptureOut, "the worker folder");
+                if (clr != null) throw new StepFailedException("the capture path cannot start: " + clr + ". Nothing was written to the tags.");
+                Run.SetStep(StepId.Capture);
+                Run.Shell("---- step " + s.Index + " " + s.Id + " (capture path): " + s.CommandLine);
+            }
             if (s.FreshCapture)
                 foreach (var m in CaptureRecord.SupersedeExisting(s.CaptureOut, DateTime.Now)) Run.Shell("the earlier capture record was renamed aside: " + m);
             var oc = RunStepProcess(s);
@@ -1387,6 +1403,206 @@ namespace H2GpuLightmapper.Pipeline
                 throw FailedStep("the bake stopped (exit " + ProcessRunner.FormatExit(oc.ExitCode) + "): " + (oc.FailureReason ?? "?"), oc);
             }
             return true;
+        }
+
+        // ------------------------------------------------------------------ r31: the bake from the tags (captureless)
+
+        private string _capturelessNote;
+        private JObj _capturelessRec;
+
+        /// <summary>Removes a folder of this bake (the worker folder, the chain's scratch) so the next step starts clean. It must be a direct child of the
+        /// farm root and hold no link at all (SafeFs.RemoveTree refuses before deleting anything otherwise). Null = gone; else the reason.</summary>
+        private string ClearFolder(string dir, string what, string parent = null)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
+                // a worker folder holds this bake's Temp lease (.lock open, .h2lm_run.json): those stay, everything else goes
+                var keep = new HashSet<string>(new[] { TempLease.LockName, TempLease.SentinelName }, StringComparer.OrdinalIgnoreCase);
+                bool leased = File.Exists(Path.Combine(dir, TempLease.LockName));
+                if (!leased)
+                {
+                    int n0 = SafeFs.RemoveTree(dir, parent ?? Farms, false);
+                    Run.Shell("cleared " + what + " " + dir + " (" + n0 + " file(s))");
+                    return Directory.Exists(dir) ? what + " " + dir + " is still there" : null;
+                }
+                var links = SafeFs.FindReparsePointsDeep(dir, 1);
+                if (links.Count > 0) return what + " " + dir + " holds a link (" + links[0] + "); nothing was deleted";
+                int n = 0;
+                // a bake program that was just stopped can hold its farm copy of fullgpu.exe for a moment after its process tree ended (measured:
+                // "Access to the path ...\fullgpu.exe is denied" right after the stop): retry for up to 60 s
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        foreach (var e in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+                        {
+                            if (keep.Contains(e.Name)) continue;
+                            if ((e.Attributes & FileAttributes.Directory) != 0) n += SafeFs.RemoveTree(e.FullName, dir, false);
+                            else { if ((e.Attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(e.FullName, e.Attributes & ~FileAttributes.ReadOnly); File.Delete(e.FullName); n++; }
+                        }
+                        if (attempt > 0) Run.Shell("    (a file of the stopped bake program was still in use; cleared after " + attempt + " s)");
+                        break;
+                    }
+                    catch (Exception e) when ((e is IOException || e is UnauthorizedAccessException) && attempt < 60)
+                    {
+                        Thread.Sleep(1000);
+                    }
+                }
+                Run.Shell("cleared " + what + " " + dir + " (" + n + " file(s); this bake's lease kept)");
+                return new DirectoryInfo(dir).EnumerateFileSystemInfos().Any(e => !keep.Contains(e.Name)) ? what + " " + dir + " is not empty" : null;
+            }
+            catch (Exception e) { return what + " " + dir + " could not be cleared (" + e.Message + ")"; }
+        }
+
+        /// <summary>The chain's environment: the shell's own, without the pipeline / Python variables a bake never inherits (ChildEnvironment's list) and
+        /// without stale chain switches (TAGCAP_*, E2E_*, TCPKG_*); the chain runs on the app's own runtime python (-s -B), the one that runs the engine's scripts.</summary>
+        private static ChildEnvironment ChainEnv()
+        {
+            var e = ChildEnvironment.FromCurrentProcess();
+            foreach (var p in ChildEnvironment.StrippedPrefixes) e.RemovePrefix(p);
+            e.RemovePrefix("TAGCAP_"); e.RemovePrefix("E2E_"); e.RemovePrefix("TCPKG_");
+            return e.Set("PYTHONIOENCODING", "utf-8").Set("PYTHONDONTWRITEBYTECODE", "1");
+        }
+
+        /// <summary>
+        /// The bake from the tags on worker N: the tags-only chain (tagchain_app.py) makes the capture's run folder in OUT, the bake program runs with
+        /// -SkipCapture. Overlap: the bake program starts when the chain prints TAGCHAIN-ENGINE-GO (after step 20) with H2LM_SKEL_WAIT = the marker; if the
+        /// chain then fails, the marker says so and the bake program is stopped at once. Returns null when the stage is written; else the reason (the
+        /// caller logs it in one line and runs the capture path). A cancel throws as everywhere else.
+        /// </summary>
+        private string TryCaptureless(BakePlan plan, PlanStep s)
+        {
+            var tc = plan.Captureless;
+            string farm = s.CaptureOut;
+            var rec = new JObj().Add("overlap", tc.Overlap).Add("chain", tc.Dir);
+            _capturelessRec = rec;
+            lock (Run.Status) Run.Status.Extra["captureless"] = rec;
+            Run.SetStep(StepId.Capture);
+            Run.Shell("---- bake from the tags: the tags-only chain makes the capture's files in " + farm + (tc.Overlap ? "; the bake program starts at chain step 20" : ""));
+            string clr = ClearFolder(farm, "the worker folder") ?? ClearFolder(tc.SandboxRoot, "the chain's scratch folder", Path.GetDirectoryName(tc.SandboxRoot));
+            if (clr != null) return clr;
+            try { if (File.Exists(tc.Marker)) File.Delete(tc.Marker); }
+            catch (Exception e) { return "the chain's marker " + tc.Marker + " could not be removed (" + e.Message + ")"; }
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var go = new ManualResetEventSlim(false);
+            var ended = new ManualResetEventSlim(false);
+            string doneLine = null, failLine = null;
+            double goAt = -1, chainEnd = -1;
+            var jo = new JobProcessOptions
+            {
+                FileName = tc.PyExe, Arguments = tc.Args(_o, _root, farm, s.SkyHi), WorkingDirectory = tc.Dir, Environment = ChainEnv(),
+                OnStdoutLine = l =>
+                {
+                    if (l == null) return;
+                    Run.Shell("chain| " + l);
+                    if (l.StartsWith("TAGCHAIN-ENGINE-GO", StringComparison.Ordinal)) { goAt = sw.Elapsed.TotalSeconds; go.Set(); }
+                    else if (l.StartsWith("TAGCHAIN-DONE", StringComparison.Ordinal)) doneLine = l;
+                    else if (l.StartsWith("TAGCHAIN-FAILED:", StringComparison.Ordinal) || l.StartsWith("TAGCHAIN-REFUSED:", StringComparison.Ordinal))
+                        failLine = l.Substring(l.IndexOf(':') + 1).Trim();
+                },
+                OnStderrLine = l => { if (l != null) Run.Shell("chain| ERR| " + l); },
+            };
+            Run.Shell("start tags-only chain: " + JobProcess.BuildCommandLine(jo.FileName, jo.Arguments));
+            Run.Shell("    cwd " + tc.Dir);
+            JobProcess jp;
+            try { jp = JobProcess.Start(jo); }
+            catch (Exception e) { return "the tags-only chain could not be started (" + e.Message + ")"; }
+            int chainExit = -1;
+            bool timedOut = false;
+            var waiter = new Thread(() =>
+            {
+                try
+                {
+                    if (!jp.WaitForExit(tc.TimeoutMs)) { timedOut = true; jp.Terminate(1); jp.WaitForExit(15000); }
+                    try { chainExit = unchecked((int)jp.ExitCode); } catch (InvalidOperationException) { chainExit = -1; }
+                }
+                catch (Exception) { }
+                finally { chainEnd = sw.Elapsed.TotalSeconds; ended.Set(); }
+            }) { IsBackground = true, Name = "tagchain-wait" };
+            waiter.Start();
+            Func<string> chainWhy = () =>
+            {
+                if (timedOut) return "the tags-only chain did not finish within " + (tc.TimeoutMs / 60000) + " min";
+                if (failLine != null) return "the tags-only chain: " + failLine;
+                if (chainExit != 0) return "the tags-only chain ended with exit " + chainExit;
+                if (doneLine == null) return "the tags-only chain ended without finishing";
+                return null;
+            };
+            Action waitChainOrCancel = () =>
+            {
+                while (!ended.Wait(250))
+                    if (Run.CancelRequested) { jp.Terminate(); ended.Wait(20000); throw new OperationCanceledException("cancelled during the tags-only chain"); }
+            };
+            ProcOutcome oc = null;
+            var engineDone = new ManualResetEventSlim(false);
+            string stoppedFor = null;
+            try
+            {
+                var eng = new PlanStep { Id = s.Id, UiStep = s.UiStep, Kind = s.Kind, Title = s.Title, FileName = s.FileName, Cwd = s.Cwd, TimeoutMs = s.TimeoutMs, CaptureWorker = s.CaptureWorker, CaptureOut = s.CaptureOut };
+                eng.Args.AddRange(BakePlanner.WithSkipCapture(s.Args));
+                foreach (var kv in s.EnvExtra) eng.EnvExtra[kv.Key] = kv.Value;
+                if (tc.Overlap)
+                {
+                    eng.EnvExtra[TagChain.SkelWaitVar] = tc.Marker;
+                    while (!go.Wait(250) && !ended.IsSet)
+                        if (Run.CancelRequested) { jp.Terminate(); ended.Wait(20000); throw new OperationCanceledException("cancelled during the tags-only chain"); }
+                    if (!go.IsSet) { ended.Wait(); return chainWhy() ?? "the tags-only chain ended before its run folder reached the worker folder"; }
+                    // a chain that fails while the bake program runs: the marker says so (the driver writes it; here too when it could not) and the bake program stops now
+                    var mon = new Thread(() =>
+                    {
+                        WaitHandle.WaitAny(new[] { ended.WaitHandle, engineDone.WaitHandle });
+                        if (engineDone.IsSet || chainWhy() == null) return;
+                        string w = chainWhy();
+                        try { if (!File.Exists(tc.Marker)) File.WriteAllText(tc.Marker, "fail " + w); } catch (Exception) { }
+                        while (!engineDone.Wait(500))
+                            if (Run.StopCurrent("the tags-only chain failed (" + w + ")")) { stoppedFor = w; break; }
+                    }) { IsBackground = true, Name = "tagchain-monitor" };
+                    mon.Start();
+                    Run.Shell(string.Format(CultureInfo.InvariantCulture, "the run folder is in the worker folder after {0:0.0} s: the bake program starts now; it waits for {1} before its tag writer", goAt, tc.Marker));
+                    oc = RunStepProcess(eng);
+                    engineDone.Set();
+                    if (!ended.Wait(oc.Ok ? 120000 : 0)) { jp.Terminate(); ended.Wait(20000); }
+                }
+                else
+                {
+                    waitChainOrCancel();
+                    string cw = chainWhy();
+                    if (cw != null) return cw;
+                    Run.Shell(string.Format(CultureInfo.InvariantCulture, "the tags-only chain is done after {0:0.0} s: the bake program starts now", chainEnd));
+                    oc = RunStepProcess(eng);
+                    engineDone.Set();
+                }
+            }
+            finally
+            {
+                engineDone.Set();
+                if (!ended.IsSet) { try { jp.Terminate(); } catch (Exception) { } ended.Wait(20000); }
+                try { jp.Dispose(); } catch (Exception) { }
+                try { if (Directory.Exists(tc.SandboxRoot) && !Directory.EnumerateFileSystemEntries(tc.SandboxRoot).Any()) Directory.Delete(tc.SandboxRoot, false); } catch (Exception) { }
+                rec.Add("chainSeconds", Math.Round(chainEnd, 1)).Add("engineStartSeconds", Math.Round(goAt >= 0 ? goAt : chainEnd, 1)).Add("chainExit", (long)chainExit);
+            }
+            if (oc != null && oc.Cancelled) throw new OperationCanceledException("cancelled during gpu_bake");
+            string why = chainWhy();
+            if (why != null) return why + (stoppedFor != null ? " (the bake program was stopped)" : "");
+            if (!oc.Ok && (oc.TimedOut || (oc.Parser != null && oc.Parser.DeviceLost) || _sideDeviceLoss))
+                // 1.6.0 (user, Q9): only a failure that points at the chain's run folder (writer, guard, marker, run-folder checks) falls back to the capture
+                // path. A lost GPU device (TDR) or a timeout of the bake program is not the chain's fault: the same bake again would only repeat it.
+                throw FailedStep("the bake stopped (exit " + ProcessRunner.FormatExit(oc.ExitCode) + "): " + (oc.FailureReason ?? "?"), oc);
+            if (!oc.Ok) return "the bake program stopped on the run folder made from the tags (exit " + ProcessRunner.FormatExit(oc.ExitCode) + ": " + (oc.FailureReason ?? "?") + ")";
+            string rp = Path.Combine(farm, "tagw_stage", "tagw_report.json");
+            string sp = StageProblem(rp, null, Run.Status.StartedUtc) ?? ValidateProblem(rp, Run.Status.StartedUtc);
+            if (sp != null) return "the tag writer made no stage from the run folder made from the tags (" + sp + ")";
+            _capturelessNote = string.Format(CultureInfo.InvariantCulture, "baked from the tags (no tool capture, no tool skeleton run): chain {0:0.0} s, bake program {1:0.0} s{2}",
+                                             chainEnd, oc.Seconds, tc.Overlap ? string.Format(CultureInfo.InvariantCulture, ", started at chain step 20 ({0:0.0} s)", goAt) : "");
+            rec.Add("used", true).Add("engineSeconds", Math.Round(oc.Seconds, 1));
+            Run.Shell(_capturelessNote);
+            // 1.6.0 (user, Q4; report 31 open issue 4): the farm made from the tags is a real capture. It gets the same capture record the capture path writes
+            // after its phase 1 (identity, tag fingerprints), so the janitor KEEPS (slims) it like any capture, the AO / light-probe steps of this run find it
+            // probe-ready, and a later bake can reuse it ("Reuse existing capture"). Without the record the farm was deleted after the bake.
+            if (s.FreshCapture && s.CaptureWorker.HasValue) WriteCaptureRecord(s, s.SkyHi);
+            return null;
         }
 
         /// <summary>U3: the bake program's own pre-flight refusal "-WriteBackMode direct cannot run: ..." (a writer file, the skeleton

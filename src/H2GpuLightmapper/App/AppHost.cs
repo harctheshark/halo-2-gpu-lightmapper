@@ -32,6 +32,8 @@ namespace H2GpuLightmapper.App
         public bool DevProbes;
         /// <summary>--dev-h2conv-home: run the .map path's separate program h2conv from this folder (the one that holds the h2conv package) instead of the payload's copy.</summary>
         public string DevH2convHome;
+        /// <summary>r31 (dev) --dev-tagchain: the tags-only chain folder (tagchain_app.py + proto\) the captureless route runs.</summary>
+        public string TagChainDir;
     }
 
     public sealed class AppHost

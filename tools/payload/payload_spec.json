@@ -20,9 +20,9 @@
               "v043-tagwriter/lmw_grid.py", "v043-tagwriter/lmw_install.py", "v043-tagwriter/lmw_scenery.py", "v043-tagwriter/lmw_usedset.py",
               "v043-tagwriter/lmw_skeleton.py", "v043-tagwriter/lmw_validate.py", "v043-tagwriter/lmw_native.py",
               "v043-tagwriter/lmw_vertex.py", "v043-tagwriter/lmw_gate.py", "v043-tagwriter/lmw_stitch.py", "v043-tagwriter/lmw_defs.json", "v043-tagwriter/lmw_scen_defs.json",
-              "v043-tagwriter/lmw_foliage_fitted.json", "v043-tagwriter/bin/p8group.exe", "v043-tagwriter/bin/packfast.dll",
+              "v043-tagwriter/lmw_foliage_fitted.json", "v043-tagwriter/lmw_scnres_defs.json", "v043-tagwriter/bin/p8group.exe", "v043-tagwriter/bin/packfast.dll",
               "v043-tagwriter/dll/gpulm_estimator.dll"]},
-   {"id": "dev_AO", "from": "GLW:_research/ao/dev_AO19", "to": "_research/ao/dev_AO",
+   {"id": "dev_AO", "from": "GLW:_research/ao/dev_AO20", "to": "_research/ao/dev_AO",
     "comment": "the AO trace engine (gpu_ao trace --engine); its own fullgpu (AO kernels) and ao_merge_parts.py. W5 2026-10-22 (0.6.5): the production source is now _research/ao/dev_AO8 = the 0.6.5-promoted engine_v373 (gpu_bake cabc8449, fullgpu 939e3193: resumable photons, pacers, UMA batch sizing, sky_gate.py) + exactly dev_AO6 AO additions (tests/w5_release_065/make_dev_ao8.py + build_ao8.py; the AO kernel headers are byte-identical to dev_AO6; sky_gate.py ships beside gpu_bake.ps1 as in the engine). W3 2026-10-21 (0.6.4): the production source is now _research/ao/dev_AO6 = the 0.6.4-promoted engine_v373 (gpu_bake 7a033e06, fullgpu 4d245c4d) + exactly dev_AO5 AO additions (tests/w3_rebuild_064/make_dev_ao6.py + build_ao6.py: the AO kernel is created through CSBLOB and has two df64 compat twins, ao_cmp_cs.h / ao_plk_cmp_cs.h). W2 2026-10-20 (0.6.3): the production source is now _research/ao/dev_AO5 = the 05:38-promoted engine_v373 (gpu_bake f13328c7, fullgpu a4080e50) + exactly dev_AO4's AO additions (tests/w2_rebuild_063/make_dev_ao5.py; lmw_gate.py ships in both writer groups: gpu_bake's direct-writer pre-flight lists it). W1 2026-10-20: the production source was _research/ao/dev_AO4 = the PROMOTED engine_v373 (gpu_bake 15771590, fullgpu 48553d9e) + exactly dev_AO2's AO additions (tests/w1_rebuild_062/make_dev_ao4.py); dev_AO2 is the pre-promotion AO engine. V1 2026-10-14: the production source is _research/ao/dev_AO2 (= engine_v373 after the TIE1 promotion + exactly dev_AO's AO additions, fullgpu rebuilt on the current headers); the INST dir keeps the name _research/ao/dev_AO (the shell's InstLayout.AoEngineDir; the shell always passes gpu_ao --engine). _research/ao/dev_AO itself is the historical pre-tie engine and is no longer shipped.",
     "files": ["pipeline_guard.py", "derive_owner_table.py", "bp_build.py", "build_objgrids.py", "build_seam_lists_fast.py",
               "seamfast.dll", "merge_parts_seg.py", "sky_gate.py", "cullmark.py", "cull_marker_check.py", "CULLMARK_SPEC.md", "ao_merge_parts.py",
@@ -32,7 +32,7 @@
               "v043-tagwriter/lmw_grid.py", "v043-tagwriter/lmw_install.py", "v043-tagwriter/lmw_scenery.py", "v043-tagwriter/lmw_usedset.py",
               "v043-tagwriter/lmw_skeleton.py", "v043-tagwriter/lmw_validate.py",
               "v043-tagwriter/lmw_vertex.py", "v043-tagwriter/lmw_gate.py", "v043-tagwriter/lmw_stitch.py", "v043-tagwriter/lmw_defs.json", "v043-tagwriter/lmw_scen_defs.json",
-              "v043-tagwriter/lmw_foliage_fitted.json", "v043-tagwriter/bin/p8group.exe", "v043-tagwriter/bin/packfast.dll",
+              "v043-tagwriter/lmw_foliage_fitted.json", "v043-tagwriter/lmw_scnres_defs.json", "v043-tagwriter/bin/p8group.exe", "v043-tagwriter/bin/packfast.dll",
               "v043-tagwriter/dll/gpulm_estimator.dll"]},
    {"id": "ao_driver", "from": "GLW:_research/ao", "to": "_research/ao",
     "comment": "gpu_ao.py (P6), ao_seamfix.py and ao_denoise.py (N4, A1) come from the patch steps below, beside ao_ballgrid.py; nothing else of _research\\ao ships (the seams verb's ao_seam_* research files need scipy)",
@@ -47,7 +47,11 @@
               "osoyoos/H2ToolHooks.dll",
               "v041-fullgpu/re_owner.bin",
               "v043-tagwriter/lmw_defs.json"],
-    "dirs": ["v043-suncull/soup_flags_store"]}
+    "dirs": ["v043-suncull/soup_flags_store"]},
+   {"id": "tagchain", "from": "PROJ:src/tagchain", "to": "tagchain",
+    "comment": "r33: the tags-only chain (the bake from the tags, no tool capture): the app's driver, the chain's steps and native tools (proto\\), the research modules and data the steps import (rng_re\\, data\\), the tag reader the steps' tag walker uses (tagwriter\\: lmw_tagio.py + lmw_defs.json). Self-contained: it runs on the app's runtime python (-s -B) from INST\\tagchain, takes the tags / the engine install (INST) / the H2EK folder as arguments, and reads nothing of the research tree. The engine files its guard runs (engine_custom\\pipeline_guard.py ...) are the INST ones above.",
+    "files": ["tagchain_app.py"],
+    "dirs": ["proto", "rng_re", "tagwriter", "data"]}
   ],
   "series": [
    {"id": "gpu_bake", "file": "patches/gpu_bake/series.json", "label": "S1.1+S1.2+U1",
@@ -102,15 +106,15 @@
     "expect_md5": "7b1e8cba3c8c2d383ebf9462b2784b98",
     "comment": "0.6.12: build_vertdir.py runs this first (beside it in the INST root) for its default construction; byte-identical vertdir.bin (native/vertdir_fast, built twice identical by build_vertdir_fast.py); any exit other than 0 / 2 runs the Python builder."},
    {"to": "build_vertdir.py", "from": "GLW:engine_v373/build_vertdir.py", "role": "vertdir", "label": "1.5.1 vertex-direction builder",
-    "expect_md5": "915229cbcf69add4c21553faea9f5f40",
+    "expect_md5": "5908ecf637483abcb763202a53d318eb",
     "comment": "0.6.11: the INST-root build_vertdir.py is the engine_v377 builder (engine_v373/build_vertdir.py of the GLW root; the per-vertex direction splat reads the per-sample record vdsamp.bin the engine writes and falls back to an offline 17-candidate search; --centre-splat = the 0.6.10 builder). Before 0.6.11 the GLW-root file (1ecba020) shipped. 1.5.1 (engine_v392, build/rc151_glw, native/vertdir_fast/patch_build_vertdir_ssn.py; 43102338 -> 915229cb): without --ssn the builder takes the bake's own ssN (the vdsamp.bin header, else raster_globals.bin / GPULM_SS_N / 1) instead of 4, so a Low bake's vdsamp.bin is no longer refused by vertdir_fast.exe (exit 3) and by the Python builder's offline N=4 search."},
    {"to": "standalone/h2v_scenery_bounds.db", "from": "PROJ:tools/payload/data/h2v_scenery_bounds.db", "role": "boundsdb", "label": "design 1 (bounds DB hole)",
     "expect_md5": "6814f29a8210aaa3871b68e8ea659c93",
     "comment": "copied into ROOT by the shell only if ROOT has none (never overwritten). W1 2026-10-20: the source is now a project copy (tools/payload/data, md5 6814f29a = the Osoyoos original, the first timestamped backup the scenery scanner made of the live file): the live H2ROOT:h2v_scenery_bounds.db is now extended by the scanner (53767e0b) and must not be what ships"}
   ],
-  "ao_engine": {"group": "dev_AO", "proof": "PROJ:tests/rel142b/AO_ENGINE_PROOF_141.json",
+  "ao_engine": {"group": "dev_AO", "proof": "PROJ:tests/rel160/AO_ENGINE_PROOF_160.json",
    "comment": "stage_engine.check_ao_engine: features.ao is enabled only when this group's v041-fullgpu + v015-direct kernel files equal engine_v373's AND the proof (written by tests/v1_ao_engine/write_proof.py after the static check, the keyed-identical stage-only bake and the deterministic AO trace passed) names the AO fullgpu.exe, production fullgpu.exe and both gather.cpp md5s on disk now"},
-  "probes_gate": {"proof": "PROJ:tests/rel142b/T4_PROOF_141.json",
+  "probes_gate": {"proof": "PROJ:tests/rel160/T4_PROOF_160.json",
    "comment": "V5 gate T4 (stage_engine.check_probes): features.probes (Standard on a probe BSP, Lightprobes only) is enabled only when the T4 proof (written by tests/t4/write_proof.py after Standard super on triplicate scored >= 99.53% SH light vs the CPU super cubes, the lightmap stage was md5-equal to a Lightmap Only run, sh_stage refused a corrupted non-SH byte and Lightprobes only installed into a scratch copy) names the md5 on disk now of every file below (the sources the probe path's INST copies come from; gpu_bake.ps1 / gpu_lightprobes.py are the P1-P3 / P5 bases, their patched results are pinned by the series; U1 2026-10-15: production gpu_bake.ps1 now IS the upstreamed series, so its entry is checked against the pre-upstream base that stage_series verified production was built from; U2 2026-10-15: the two lmw_tagio.py entries are the U2 bases, their patched results are pinned by series_tagio -- U2 changes nothing for equal-size elements, proven by tests/u2_stock_decorators: all 775 production-root scnr / sbsp / ltmp / lightmap bitmaps that walked before walk to identical records (10 more stock-layout scenarios now walk), and the cyclotron / headlong re-stages are byte-identical)",
    "files": {"engine_v373/gpu_bake.ps1": "GLW:engine_v373/gpu_bake.ps1",
              "engine_v373/v041-fullgpu/fullgpu.exe": "GLW:engine_v373/v041-fullgpu/fullgpu.exe",
@@ -138,7 +142,10 @@
    "env_features": ["GPULM_COMPAT"], "role": "built:BAKE10", "label": "1.0 native bake program"},
   "custom_engine": {
    "comment": "OPTIONAL engine_custom/ = engine_v373 with the N3 guarded fullgpu. Shipped ONLY with --with-custom-engine AND a LATEST.json whose gpu_identity_proof starts with PASS (gate T3a) and whose production_fullgpu_md5 is the current production fullgpu.",
-   "latest": "PROJ:build/fullgpu_guard_069/LATEST.json"
+   "latest": "PROJ:build/fullgpu_guard_069/LATEST.json",
+   "mode": "production_is_guarded",
+   "record": "PROJ:tests/rel160/CUSTOM_ENGINE_160.json",
+   "mode_comment": "1.6.0: the 41_06 production fullgpu pair IS the N3 guarded build (its gather.cpp carries the guard edits), so engine_custom is a byte copy of engine_v373; the record names the md5s and the identity proof (see stage_engine._stage_custom_guarded_production). The latest key is the 1.5.1 route (a separately built guard), unused in this mode."
   }
  },
  "rt": {

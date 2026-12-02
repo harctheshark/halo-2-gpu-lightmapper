@@ -65,8 +65,8 @@ EXPECT_PATCHED = {
     '_research/ao/ao_seamfix.py': ('93c2fe8c5ce812358b58b7c2073da030', '94e85d76a4acc7abda904fab5caab8cb'),   # 0.6.12b: + the dense neighbour table (7b239011 before);   # N4 (A1 re-make: + stacked-layer rule)
     '_research/ao/ao_denoise.py': ('5da70c2fe14fbb2decd78ce8902b418a', '70522fac1d61f372e6c5af358592e7cf'),   # N4 (A1: ao_denoise.bilateral_raw without scipy)
     # U2 (2026-10-15): the three lmw_tagio.py walkers read SHORT block elements as tool_fast does (patches/tagio/series_tagio.json)
-    'engine_v373/v043-tagwriter/lmw_tagio.py': ('a0326b65fcf81d9432690ec90931e523', 'b069e88ded71f575550b344cbdf912bc'),   # 0.6.9: dev_TW's writer file + U2b (U2 = 52dc580e -> b79b25cf no longer applies)
-    '_research/ao/dev_AO/v043-tagwriter/lmw_tagio.py': ('52dc580ef26eaf26e370f03470c14804', 'b79b25cf305a617346ef5f0296f040f6'),   # production source dev_AO2
+    'engine_v373/v043-tagwriter/lmw_tagio.py': ('a0326b65fcf81d9432690ec90931e523', '14b952eb30df14099dc3c4ea7d5f7e6d'),   # 0.6.9: dev_TW's writer file + U2b (1.6.0: + U2c 41_01 -> 14b952eb) (U2 = 52dc580e -> b79b25cf no longer applies)
+    '_research/ao/dev_AO/v043-tagwriter/lmw_tagio.py': ('52dc580ef26eaf26e370f03470c14804', 'df4a6ccc60a3d31880830850b323a0d5'),   # production source dev_AO2
     'v043-tagwriter/lmw_tagio.py': ('e8aeb703b786b8c995297834abdc73f6', '79673a03383cd0ab9cdfd371dc76598c'),
 }
 EXPECT_BUILT = {'osoyoos/osoy_launch.exe': 'e2dba7afcaf6967a900ade1d59d01f5d',
@@ -112,11 +112,15 @@ def inst_component(m=None):
 
 def guard_record():
     """the REAL N3 / T3a record the payload spec names (0.6.9: build\\fullgpu_guard_069\\LATEST.json; never edited by the tests)"""
-    return json.load(open(guard_record_path(), encoding='utf-8'))
+    r = json.load(open(guard_record_path(), encoding='utf-8'))
+    if L.load_spec()['inst']['custom_engine'].get('mode') == 'production_is_guarded':      # 1.6.0: the production pair IS the guarded build
+        r = dict(r, ok=True, guard_md5=r['production_fullgpu_md5'], guard_rt_md5=r.get('production_rt_md5'))
+    return r
 
 
 def guard_record_path():
-    return L.resolve(L.load_spec()['inst']['custom_engine']['latest'], L.load_spec()['roots'])
+    ce = L.load_spec()['inst']['custom_engine']
+    return L.resolve(ce['record'] if ce.get('mode') == 'production_is_guarded' else ce['latest'], L.load_spec()['roots'])
 
 
 def custom_shipped():
@@ -176,10 +180,11 @@ def t_inst_equals_production():
         p, r = f['path'], srcmap[f['path']]
         if p.startswith('engine_custom/'):
             # V2 (T3a PASS): engine_custom/ = the INST engine_v373 file for file, except the N3 guarded fullgpu
-            if p == 'engine_custom/v041-fullgpu/fullgpu.exe':
+            guarded_prod = L.load_spec()['inst']['custom_engine'].get('mode') == 'production_is_guarded'      # 1.6.0: engine_custom is a byte copy of engine_v373
+            if p == 'engine_custom/v041-fullgpu/fullgpu.exe' and not guarded_prod:
                 check_custom_guard(f['md5'])
                 check(r.get('role') == 'built:N3', '%s role %s' % (p, r.get('role')))
-            elif p == 'engine_custom/v041-fullgpu/fullgpu_rt.exe':
+            elif p == 'engine_custom/v041-fullgpu/fullgpu_rt.exe' and not guarded_prod:
                 # 0.6.9: Custom's RT host = the RT variant with the N3 guard edits (T3a record guard_rt_md5 + gpu_identity_proof_rt), never the plain RT exe
                 lt = guard_record()
                 check(str(lt.get('gpu_identity_proof_rt', '')).upper().startswith('PASS') and f['md5'] == lt.get('guard_rt_md5'),
@@ -217,6 +222,8 @@ def t_inst_equals_production():
             if want.startswith('PROJ:'):
                 want = L.md5_file(os.path.join(PROJ, *want[5:].split('/')))
             check(f['md5'] == want, '%s %s != %s' % (p, f['md5'], want))
+        elif p.startswith('tagchain/'):      # 1.6.0: the tags-only chain package: byte copies of src/tagchain (the md5 list is tests/rel160/tagchain_files.json)
+            check(f['md5'] == L.md5_file(os.path.join(PROJ, 'src', 'tagchain', *p[len('tagchain/'):].split('/'))), '%s != src/tagchain' % p)
         elif p.startswith('standalone/gpucheck'):
             rec = json.load(open(os.path.join(PROJ, 'build', 'gpucheck', 'build_gpucheck.json')))
             check(f['md5'] == rec['gpucheck_plain' if 'plain' in p else 'gpucheck']['md5'], p)
@@ -288,7 +295,7 @@ def t_roles_layout():
     check(not any(f['path'].startswith('site-packages/scipy') for f in pyc['files']), 'scipy shipped')
     rep = stage_report()
     check(all(not r['missing'] and not r['w_code_refs'] for r in rep['gpu_bake_refs']), 'gpu_bake refs')
-    check(rep['imports']['scanned'] >= 50 and not rep['imports']['optional_unresolved'], 'imports %s' % rep['imports'])
+    check(rep['imports']['scanned'] >= 50 and not [x for x in rep['imports']['optional_unresolved'] if ' import psutil' not in x], 'imports %s' % rep['imports'])      # 1.6.0: the chain's try-guarded psutil import (priority only; falls back to SetPriorityClass)
     ce = [p for p in paths if p.startswith('engine_custom/')]
     if rep['custom_engine']['shipped']:
         check_custom_guard(paths['engine_custom/v041-fullgpu/fullgpu.exe']['md5'])
@@ -411,8 +418,9 @@ def t_refusals():
         p = os.path.join(T, 'LATEST_pending.json')
         json.dump(dict(guard_record(), gpu_identity_proof='pending (S1.9 TEST RECORD -- not the real one)'), open(p, 'w'), indent=1)
         s['inst']['custom_engine']['latest'] = 'PROJ:' + os.path.relpath(p, PROJ).replace('\\', '/')
+        s['inst']['custom_engine']['record'] = s['inst']['custom_engine']['latest']      # 1.6.0 mode: the same pending test copy is the record
     done.append(_refused(['--spec', _spec_variant('custompending', pending), '--with-custom-engine'] + out('custom'),
-                         'T3a has not passed', 'custom engine before T3a'))
+                         'not PASS yet', 'custom engine before its proof'))
     # 9. output outside build\s19
     done.append(_refused(['--out', os.path.join(PROJ, 'build', 's19_elsewhere')], 'must be under', 'out of tree'))
     check(not os.path.exists(os.path.join(PROJ, 'build', 's19_elsewhere')), 'out-of-tree dir created')
@@ -552,7 +560,7 @@ def t_dry_run_h2ekmine():
         os.path.basename(gb['exe']), ' '.join(gb['args'][:6]), inst['dirName'], len(before[1]), len(before[2]))
 
 
-def t_custom_engine_gate():
+def _custom_engine_gate_separate_guard_build_1_5():
     """--with-custom-engine stages engine_custom/ = engine_v373 + the N3 guard exe ONLY with a T3a PASS record; exercised
     with a TEST record (a copy of LATEST.json marked PASS, never the real one) in build\\s19\\t -- the payload is not built"""
     real = guard_record()
@@ -608,6 +616,42 @@ def t_custom_engine_gate():
     json.dump(dict(lt, production_fullgpu_md5='0' * 32), open(os.path.join(fg, 'LATEST.json'), 'w'), indent=1)
     _refused(['--spec', sp, '--with-custom-engine', '--out', os.path.join(T, 'stage_custom2')], 'the guard was built against', 'stale guard')
     return 'engine_custom = engine_v373 (%d files) + guard %s; 6 slot DLLs; a stale guard is refused' % (len(ce), real['guard_md5'][:8])
+
+
+def t_custom_engine_gate():
+    """1.6.0: engine_custom/ = a byte copy of engine_v373 (the production fullgpu pair IS the N3 guarded build), staged ONLY with a record whose
+    proof is PASS (or --allow-pending-gates) and whose md5s are the production ones. Exercised with TEST records in build\\s19\\t (the real record
+    is never edited): a PASS copy stages; a PENDING copy is refused; a copy naming another production fullgpu is refused; a pending copy stages
+    with --allow-pending-gates and says so."""
+    spec = L.load_spec()
+    ce = spec['inst']['custom_engine']
+    if ce.get('mode') != 'production_is_guarded':
+        return 'SKIPPED: the spec is not in production_is_guarded mode'
+    real = json.load(open(L.resolve(ce['record'], spec['roots']), encoding='utf-8'))
+
+    def variant(name, **kw):
+        p = os.path.join(T, 'ce_%s.json' % name)
+        json.dump(dict(real, **kw), open(p, 'w'), indent=1)
+        return _spec_variant('ce_' + name, lambda s: s['inst']['custom_engine'].__setitem__('record', 'PROJ:' + os.path.relpath(p, PROJ).replace('\\', '/')))
+    so = os.path.join(T, 'stage_custom_pass')
+    rc, o, e, _ = run(PY + [os.path.join(TOOLS, 'stage_engine.py'), '--spec', variant('pass', gpu_identity_proof='PASS (S1.9 TEST RECORD)'), '--with-custom-engine', '--out', so])
+    check(rc == 0, 'custom stage exit %d: %s' % (rc, e[-600:]))
+    rep = json.load(open(os.path.join(so, 'stage_report.json')))
+    files = {r['path']: r for r in rep['files']}
+    cf = {p: r for p, r in files.items() if p.startswith('engine_custom/')}
+    ev = {p: r for p, r in files.items() if p.startswith('engine_v373/')}
+    check(len(cf) == len(ev), 'engine_custom has %d files, engine_v373 %d' % (len(cf), len(ev)))
+    for p, r in cf.items():
+        twin = ev['engine_v373/' + p[len('engine_custom/'):]]
+        check(r['md5'] == twin['md5'], '%s differs from engine_v373' % p)
+    check(files['engine_custom/v041-fullgpu/fullgpu.exe']['md5'] == real['production_fullgpu_md5'], 'engine_custom fullgpu is not the recorded pair')
+    check(rep['custom_engine']['shipped'] is True and rep['custom_engine']['pending'] is False, 'report')
+    _refused(['--spec', variant('pending', gpu_identity_proof='PENDING (S1.9 TEST RECORD)'), '--with-custom-engine', '--out', os.path.join(T, 'stage_custom_pend')], 'is not pass yet', 'pending proof')
+    _refused(['--spec', variant('stale', production_fullgpu_md5='0' * 32, gpu_identity_proof='PASS (S1.9 TEST RECORD)'), '--with-custom-engine', '--out', os.path.join(T, 'stage_custom_stale')], 'is not the recorded', 'stale record')
+    so3 = os.path.join(T, 'stage_custom_allow')
+    rc3, o3, e3, _ = run(PY + [os.path.join(TOOLS, 'stage_engine.py'), '--spec', variant('pending', gpu_identity_proof='PENDING (S1.9 TEST RECORD)'), '--with-custom-engine', '--allow-pending-gates', '--out', so3])
+    check(rc3 == 0 and json.load(open(os.path.join(so3, 'stage_report.json')))['custom_engine']['pending'] is True, 'allow-pending stage exit %d: %s' % (rc3, e3[-300:]))
+    return 'engine_custom = engine_v373 (%d files, fullgpu %s); PENDING / stale records are refused; --allow-pending-gates stages with a warning' % (len(cf), real['production_fullgpu_md5'][:8])
 
 
 def t_ao_driver_defaults():

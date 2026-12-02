@@ -135,6 +135,8 @@ namespace H2GpuLightmapper.Pipeline
         /// <summary>What the user gets in stage-only mode (the final stage folder).</summary>
         public string FinalStage;
         public string InstallBackupDir, Marker;
+        /// <summary>r31: the captureless decision (null = no new lightmap capture in this plan).</summary>
+        public TagChainPlan Captureless;
         public string LtmpName, TagDir;
         public ChildEnvironment Env;
         public List<PlanStep> Steps = new List<PlanStep>();
@@ -233,6 +235,7 @@ namespace H2GpuLightmapper.Pipeline
                 .Add("lightmapReuseNote", LightmapReuseNote).Add("probeReuseNote", ProbeReuseNote)
                 .Add("install", Install).Add("installStage", InstallStage).Add("finalStage", FinalStage).Add("installBackupDir", InstallBackupDir).Add("lmwInstallPy", LmwInstallPy).Add("marker", Marker)
                 .Add("tagDir", TagDir).Add("ltmp", LtmpName)
+                .Add("captureless", Captureless == null ? null : Captureless.ToJson())
                 .Add("uiSteps", UiSteps.Select(x => (object)x.ToString()).ToList())
                 .Add("env", env).Add("envInherited", inherited.Cast<object>().ToList())
                 .Add("steps", steps).Add("notes", Notes.Cast<object>().ToList()).Add("warnings", Warnings.Cast<object>().ToList());
@@ -259,6 +262,9 @@ namespace H2GpuLightmapper.Pipeline
             if (Limits != null && Limits.VramBytes.HasValue)
                 sb.AppendLine("  gpu mem   " + (Limits.VramBytes.Value / 1048576L).ToString("N0", CultureInfo.InvariantCulture) + " MiB (" + Limits.Source + ") -> "
                               + (Limits.Changes ? "gpu_bake gets" + (Limits.MaxCallsPerPart > 0 ? " -MaxCallsPerPart " + Limits.MaxCallsPerPart : "") + (Limits.BufCapMB > 0 ? " -BufCapMB " + Limits.BufCapMB : "") : "nothing extra (the production argv)"));
+            if (Captureless != null)
+                sb.AppendLine("  capture   " + (Captureless.Use ? "from the tags (tags-only chain " + Captureless.Driver + ", then the bake program with -SkipCapture" + (Captureless.Overlap ? "; it starts at chain step 20" : "") + "); if the chain refuses or fails: the capture path"
+                                                                 : "the capture path (" + Captureless.Why + ")"));
             if (LightmapReuseNote != null) sb.AppendLine("  capture   lightmap: " + LightmapReuseNote);
             if (ProbeReuseNote != null) sb.AppendLine("  capture   probes: " + ProbeReuseNote);
             sb.AppendLine("  run dir   " + RunDir + (RunDirPredicted ? "   (would be created)" : ""));
