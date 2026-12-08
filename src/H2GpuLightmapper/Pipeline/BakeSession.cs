@@ -363,6 +363,13 @@ namespace H2GpuLightmapper.Pipeline
             if (!_host.HasPayload) Refuse(_host.PayloadError ?? "no payload");
             var errs = _o.Validate(_host.CustomAvailable);
             if (errs.Count > 0) Refuse(string.Join("; ", errs));
+            // 1.7.0 Draft Super: the cheap gates come FIRST (before the preflight, the runtime unpack and anything else that writes): the simulated "no DirectX ray tracing" and
+            // a payload without the path tracer refuse here, in one plain line (the real hardware test runs once the runtime is unpacked, below)
+            if (_o.IsDraft)
+            {
+                var dx0 = _host.CheckDxr(null);
+                if (!dx0.Ok) Refuse(dx0.Text);
+            }
             // review fix (finding 14): the light-probe pipeline is release-gated on T4 (V5: the payload's features.probes)
             if (_o.Mode == BakeMode.Probes && !_host.ProbesEnabled)
                 Refuse("Lightmap Lightprobes is not released yet in this build (light probes are gated on T4, the engine_v373 re-validation: " + _host.ProbesWhy + "); dev: --dev-probes");
@@ -486,7 +493,7 @@ namespace H2GpuLightmapper.Pipeline
                 Say("  preflight ...");
                 _pf = PreflightChecks.Run(PfRoot, new PreflightOptions
                 {
-                    ProbeWrite = true, RunToolSmoke = true, Custom = _o.Quality == Quality.Custom, CustomPhotons = _o.Photons,
+                    ProbeWrite = true, RunToolSmoke = !_o.IsDraft, Custom = _o.Quality == Quality.Custom, CustomPhotons = _o.Photons,        // Draft Super never starts the 2004 tool (md5 identity only)
                     InstDirName = inst.DirName, InstMaxPathLen = inst.MaxPathLen, ScenarioRel = rel, Bsp = _o.Bsp,
                     AliasLocalAppData = _host.Paths.AliasLocalAppData, AliasVolumeRoot = _host.Paths.AliasVolumeRoot,
                     FullgpuSelectsDgpu = dgpuExports, AllowDriveRoot = _driveRootOk, FarmsInTemp = _host.Manifest.FarmsInTemp,
@@ -543,7 +550,20 @@ namespace H2GpuLightmapper.Pipeline
 
             // ---- GPU (needs the extracted runtime)
             GpuCheckResult gpuRes = null;
-            if (!dry && !_so.SkipPreflight)
+            if (_o.IsDraft)
+            {
+                // 1.7.0 Draft Super: no fullgpu, so no gpucheck / FP64 / hybrid-GPU rules; what it needs is a DirectX 12 adapter with ray tracing tier 1.1 (modern_pt --check-dxr, once per session)
+                if (dry) _draftDxr = "not asked in a dry run (a real run runs modern_pt.exe --check-dxr)";
+                else
+                {
+                    var dx = _host.CheckDxr(InstLayout.Full(_rt.InstDir, InstLayout.ModernPt));
+                    if (!dx.Ok) Refuse(dx.Text);
+                    _draftDxr = dx.Text;
+                    Say("  ray tracing: " + dx.Text);
+                    if (_rt.BoundsDb != null) Say("  bounds DB: " + PreflightChecks.EnsureBoundsDb(_root, _rt.BoundsDb).Message);
+                }
+            }
+            else if (!dry && !_so.SkipPreflight)
             {
                 bool gpu = !_so.SkipGpuCheck && _rt.GpuCheckExe != null;
                 if (!_so.SkipGpuCheck && _rt.GpuCheckExe == null) Say("  gpucheck: the payload has no gpucheck.exe -- the GPU is not checked");
@@ -583,7 +603,7 @@ namespace H2GpuLightmapper.Pipeline
                 _precision = PrecisionMode.Compat;
             }
             if (_o.ForceCompat) _precision = PrecisionMode.CompatForced;
-            Say("  " + GpuCheck.PrecisionText(_precision, _engineHasCompat));
+            if (!_o.IsDraft) Say("  " + GpuCheck.PrecisionText(_precision, _engineHasCompat));
 
             // ---- GPU limits (X1 item 2): part sizing from the adapter's dedicated VRAM; nothing is passed on a 24 GB card
             {
@@ -681,6 +701,8 @@ namespace H2GpuLightmapper.Pipeline
                 RefuseCrossFolderLayersFor(true);       // it is in another folder: AO / probes need the 0.6.5 drivers (the real run decides with the real probe count)
             }
             bool probes = BakePlanner.NeedsProbes(_o, _points);
+            if (_o.IsDraft && probes)
+                Refuse("Draft Super: this BSP has " + _points + " light probe point(s) and Draft Super does not bake light probes: use Lightmap Only (CLI: --mode lightmap), which resets this BSP's probes to zero like `tool lightmaps`, or bake it with Super.");
             RefuseCrossFolderLayers();
             if (probes && !_host.ProbesEnabled)
                 Refuse("this BSP has " + _points + " light probe point(s) and light probes are not released yet in this build (gated on T4, the engine_v373 re-validation: "
@@ -736,6 +758,12 @@ namespace H2GpuLightmapper.Pipeline
             if (_n.HasValue) Guards.AssertWorker(_n.Value);
             if (_m.HasValue) Guards.AssertWorker(_m.Value);
             if (_n.HasValue && _m.HasValue && _n.Value == _m.Value) Refuse("the probe worker must differ from the lightmap worker");
+            if (_o.IsDraft)
+            {
+                // Draft Super has exactly one route: the tags-only chain. Without it (or the app's Python) the bake is refused, never run on the capture path
+                var dtc = TagChain.DecideDraft(_host, _rt, _o, _n, null, dry);
+                if (!dtc.Use) Refuse("Draft Super: " + dtc.Why + " -- Draft Super never falls back to the capture path. Nothing was written.");
+            }
 
             // ---- unfinished installs / restores (review fixes, findings 1 + 6): a marker of THIS lightmap, or in a farm this
             // bake uses, refuses the bake (until Restore / --recover handles it, or the running bake that owns it ends); a
@@ -1003,9 +1031,12 @@ namespace H2GpuLightmapper.Pipeline
                 Limits = _limits, ProbeWarning = _probeWarning, Precision = _precision, EngineHasCompat = _engineHasCompat,
                 LightmapReuseNote = _o.ReuseCapture ? _reuseNNote : null, ProbeReuseNote = _reuseMNote,
                 SingleCapture = _single,
-                TagChain = _o.IsMapBake ? null : TagChain.Decide(_host, _rt, _o, BakePlanner.NeedsProbes(_o, _points), _n, runDir),
+                TagChain = _o.IsMapBake ? null : _o.IsDraft ? TagChain.DecideDraft(_host, _rt, _o, _n, runDir, _so.DryRun) : TagChain.Decide(_host, _rt, _o, BakePlanner.NeedsProbes(_o, _points), _n, runDir),
+                DraftDxr = _draftDxr,
             });
         }
+
+        private string _draftDxr;
 
         // ================================================================== run
 
@@ -1284,7 +1315,7 @@ namespace H2GpuLightmapper.Pipeline
 
         // ================================================================== steps
 
-        private ProcOutcome RunStepProcess(PlanStep s, Action<string> onLine = null)
+        private ProcOutcome RunStepProcess(PlanStep s, Action<string> onLine = null, ChildEnvironment envOverride = null)
         {
             Action<ParsedLine> h = null;
             if (onLine != null) { h = l => { if (l.Kind != LineKind.Shell) onLine(l.Text); }; Run.Line += h; }
@@ -1307,7 +1338,7 @@ namespace H2GpuLightmapper.Pipeline
                 }
                 var oc = Run.RunProcess(new ProcSpec
                 {
-                    Name = s.Id, FileName = s.FileName, Args = s.Args, Cwd = s.Cwd, Env = s.EnvFor(_env), TagWrite = s.TagWrite,
+                    Name = s.Id, FileName = s.FileName, Args = s.Args, Cwd = s.Cwd, Env = envOverride ?? s.EnvFor(_env), TagWrite = s.TagWrite,
                     ProbeWorker = s.ProbeWorker, TimeoutMs = s.TimeoutMs,
                 });
                 if (tt != null) { tt.Dispose(); tt = null; try { foreach (var l in tail.ReadNewLines()) { lock (sideLines) sideLines.Add(l); Run.Shell("    side| " + l); } } catch { } }
@@ -1329,6 +1360,8 @@ namespace H2GpuLightmapper.Pipeline
             {
                 case StepIds.Backup: DoBackup(s); return true;
                 case StepIds.GpuBake: return DoGpuBake(plan, s);
+                case StepIds.DraftChain: DoDraftChain(plan, s); return true;
+                case StepIds.DraftPt: case StepIds.DraftVertdir: case StepIds.DraftWriter: DoDraftStep(s); return true;
                 case StepIds.StageReady: return DoStageReady(plan, s);
                 case StepIds.StageCheck: DoStageCheck(s); return true;
                 case StepIds.StageOrToolFallback: return DoStageOrToolFallback(plan, s);
@@ -1403,6 +1436,55 @@ namespace H2GpuLightmapper.Pipeline
                 throw FailedStep("the bake stopped (exit " + ProcessRunner.FormatExit(oc.ExitCode) + "): " + (oc.FailureReason ?? "?"), oc);
             }
             return true;
+        }
+
+        // ------------------------------------------------------------------ 1.7.0 Draft Super
+
+        private readonly System.Collections.Generic.Dictionary<string, double> _draftSeconds = new System.Collections.Generic.Dictionary<string, double>();
+
+        /// <summary>Draft Super step 1: the tags-only chain with --modern into a cleared worker folder. It is the only route: a refusal or a failure stops the bake (no fallback to the
+        /// capture path). The chain's own environment (ChainEnv) and the app's Python (-s -B); no window, BELOW_NORMAL, in the run's job (RunProcess).</summary>
+        private void DoDraftChain(BakePlan plan, PlanStep s)
+        {
+            var tc = plan.Captureless;
+            string farm = s.Params.Str("farm");
+            string clr = ClearFolder(farm, "the worker folder") ?? ClearFolder(tc.SandboxRoot, "the chain's scratch folder", Path.GetDirectoryName(tc.SandboxRoot));
+            if (clr != null) throw new StepFailedException("Draft Super cannot start: " + clr + ". Nothing was written to the tags.");
+            string failLine = null, doneLine = null;
+            var oc = RunStepProcess(s, l =>
+            {
+                if (l == null) return;
+                if (l.StartsWith("TAGCHAIN-DONE", StringComparison.Ordinal)) doneLine = l;
+                else if (l.StartsWith("TAGCHAIN-FAILED:", StringComparison.Ordinal) || l.StartsWith("TAGCHAIN-REFUSED:", StringComparison.Ordinal)) failLine = l.Substring(l.IndexOf(':') + 1).Trim();
+            }, ChainEnv());
+            try { if (Directory.Exists(tc.SandboxRoot) && !Directory.EnumerateFileSystemEntries(tc.SandboxRoot).Any()) Directory.Delete(tc.SandboxRoot, false); } catch (Exception) { }
+            if (oc.Cancelled) throw new OperationCanceledException("cancelled during the tags-only chain");
+            _draftSeconds["chain"] = oc.Seconds;
+            if (!oc.Ok || failLine != null || doneLine == null)
+                throw new StepFailedException("Draft Super: the tags-only chain " + (failLine != null ? "stopped: " + failLine : oc.Ok ? "ended without finishing" : "failed (exit " + ProcessRunner.FormatExit(oc.ExitCode) + "): " + (oc.FailureReason ?? "?"))
+                                              + ". Draft Super does not fall back to the capture path; nothing was written to the tags.");
+            Run.Shell(string.Format(CultureInfo.InvariantCulture, "Draft Super: the run folder made from the tags in {0:0.0} s", oc.Seconds));
+        }
+
+        /// <summary>Draft Super steps 2-4 (modern_pt, build_vertdir, the tag writer): plain child processes (no window, BELOW_NORMAL, in the run's job) on the bake environment.</summary>
+        private void DoDraftStep(PlanStep s)
+        {
+            string what = s.Id == StepIds.DraftPt ? "the path tracer (modern_pt)" : s.Id == StepIds.DraftVertdir ? "build_vertdir" : "the tag writer (lm_tagwriter)";
+            var oc = RunStepProcess(s);
+            if (oc.Cancelled) throw new OperationCanceledException("cancelled during " + what);
+            _draftSeconds[s.Id] = oc.Seconds;
+            if (!oc.Ok)
+            {
+                string extra = s.Id == StepIds.DraftWriter && oc.ExitCode == 6 ? " (a lightmap page over 4096 x 4096: the write-back is refused, see tagw_report.json in the stage folder)" : "";
+                throw FailedStep("Draft Super: " + what + " failed (exit " + ProcessRunner.FormatExit(oc.ExitCode) + "): " + (oc.FailureReason ?? "?") + extra + ". Nothing was written to the tags.", oc);
+            }
+            Run.Shell(string.Format(CultureInfo.InvariantCulture, "Draft Super: {0} done in {1:0.0} s", what, oc.Seconds));
+            if (s.Id == StepIds.DraftWriter)
+            {
+                double c, p, v;
+                _draftSeconds.TryGetValue("chain", out c); _draftSeconds.TryGetValue(StepIds.DraftPt, out p); _draftSeconds.TryGetValue(StepIds.DraftVertdir, out v);
+                _capturelessNote = string.Format(CultureInfo.InvariantCulture, "Draft Super (fast path-traced bake, not the original tool's lightmap): chain {0:0.0} s, path tracer {1:0.0} s, vertex directions {2:0.0} s, tag writer {3:0.0} s", c, p, v, oc.Seconds);
+            }
         }
 
         // ------------------------------------------------------------------ r31: the bake from the tags (captureless)

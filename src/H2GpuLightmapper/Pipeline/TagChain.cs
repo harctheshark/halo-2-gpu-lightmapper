@@ -29,11 +29,13 @@ namespace H2GpuLightmapper.Pipeline
         /// <summary>The chain's private scratch folder (a direct child of the farm root), its run name, and the marker file of the overlap.</summary>
         public string SandboxRoot, Name, Marker;
         public int TimeoutMs;
+        /// <summary>1.7.0 Draft Super: the chain runs with --modern (it skips the guard and the radiance-lattice steps the path tracer does not use) and quality super.</summary>
+        public bool Modern;
 
         /// <summary>probeReady (1.6.0, r59): the bake also makes the light probes on this capture -> the chain writes the mip-0 sky cube (--probe-ready), as a capture made with GPULM_SKY_HI=1 does.</summary>
         public List<string> Args(BakeOptions o, string root, string farm, bool probeReady = false)
         {
-            var a = new List<string>(PyArgs) { Driver, "--tags", Path.Combine(root, "tags"), "--scenario", o.ScenarioRel, "--bsp", o.Bsp, "--quality", o.QualityToken };
+            var a = new List<string>(PyArgs) { Driver, "--tags", Path.Combine(root, "tags"), "--scenario", o.ScenarioRel, "--bsp", o.Bsp, "--quality", Modern ? "super" : o.QualityToken };
             if (o.Quality == Quality.Custom)
             {
                 a.Add("--photons"); a.Add(o.Photons.ToString(CultureInfo.InvariantCulture));
@@ -47,13 +49,16 @@ namespace H2GpuLightmapper.Pipeline
             a.Add("--jobs"); a.Add(TagChain.ChainJobs.ToString(CultureInfo.InvariantCulture));       // r51: the overlap with 4 chain lanes is what was measured (all 28 A maps start the GPU before the capture route)
             if (Overlap) { a.Add("--overlap"); a.Add("--marker"); a.Add(Marker); }
             if (probeReady) a.Add("--probe-ready");
+            if (Modern) a.Add("--modern");
             return a;
         }
 
         public JObj ToJson()
         {
-            return new JObj().Add("use", Use).Add("why", Why).Add("dir", Dir).Add("driver", Driver).Add("py", PyExe).Add("inst", InstDir).Add("overlap", Overlap)
+            var j = new JObj().Add("use", Use).Add("why", Why).Add("dir", Dir).Add("driver", Driver).Add("py", PyExe).Add("inst", InstDir).Add("overlap", Overlap)
                 .Add("sandbox", SandboxRoot).Add("marker", Marker).Add("timeoutS", (long)(TimeoutMs / 1000));
+            if (Modern) j.Add("modern", true);        // only a Draft Super plan has the key: the other qualities' plan dumps stay byte-identical
+            return j;
         }
     }
 
@@ -191,6 +196,37 @@ namespace H2GpuLightmapper.Pipeline
             int w = worker.Value;
             // the chain's scratch: NOT under the farm root (the chain's skeleton step refuses inputs that lie in a capture / tool-run folder, and the
             // farm root is one); short on purpose (the chain's deepest paths come close to 260 characters). Dev: settings.json devTagChainSandbox.
+            string sbParent = SettingString(host, SettingSandbox);
+            if (string.IsNullOrEmpty(sbParent)) sbParent = Path.Combine(rt.Work, "_tagchain");
+            string k = (w % 100).ToString(CultureInfo.InvariantCulture);
+            t.SandboxRoot = Path.Combine(sbParent, "s" + k);
+            t.Name = "a" + k;
+            t.Marker = Path.Combine(runDir ?? rt.Farms, "tagchain_ready.txt");
+            int min = DefaultTimeoutMin;
+            try { var v = host.LoadSettings()[SettingTimeout]; if (v is long l && l > 0 && l < 600) min = (int)l; } catch (Exception) { }
+            t.TimeoutMs = min * 60 * 1000;
+            t.Use = true;
+            return t;
+        }
+
+        /// <summary>1.7.0 Draft Super: the chain is the ONLY route (never the capture path). Use = false with the plain reason when the chain, the app's Python or the lightmap
+        /// worker is missing; the session then refuses the bake before anything is written. No overlap (the path tracer needs the whole run folder).</summary>
+        public static TagChainPlan DecideDraft(AppHost host, ResolvedRuntime rt, BakeOptions o, int? worker, string runDir, bool dryRun = false)
+        {
+            var t = new TagChainPlan { Modern = true };
+            if (!worker.HasValue || rt == null) { t.Why = "no lightmap worker"; return t; }
+            string looked;
+            t.Dir = LocateDir(host, rt.InstDir, out looked);
+            if (t.Dir == null && dryRun && host.Manifest != null && host.Manifest.InstComponent.Has(InstFolder + "/" + DriverName)) t.Dir = Path.Combine(rt.InstDir, InstFolder);       // a dry run does not unpack the runtime
+            if (t.Dir == null) { t.Why = "Draft Super needs the tags-only chain, which is not part of this build (looked in: " + looked + ")"; return t; }
+            t.Driver = Path.Combine(t.Dir, DriverName);
+            t.PyExe = LocatePython(rt);
+            if (t.PyExe == null && dryRun && !string.IsNullOrEmpty(rt.PyExe)) t.PyExe = rt.PyExe;
+            if (t.PyExe == null) { t.Why = "the app's Python that runs the tags-only chain was not found"; return t; }
+            t.PyArgs.Add("-s"); t.PyArgs.Add("-B");
+            t.InstDir = rt.InstDir;
+            t.Overlap = false;
+            int w = worker.Value;
             string sbParent = SettingString(host, SettingSandbox);
             if (string.IsNullOrEmpty(sbParent)) sbParent = Path.Combine(rt.Work, "_tagchain");
             string k = (w % 100).ToString(CultureInfo.InvariantCulture);

@@ -8,7 +8,8 @@ using System.Linq;
 
 namespace H2GpuLightmapper.App
 {
-    public enum Quality { Low, Super, Custom }
+    /// <summary>Draft (1.7.0, "Draft Super") = a fast, fully path-traced bake (modern_pt.exe, DirectX ray tracing): not faithful to the 2004 tool. Super stays the exact tier.</summary>
+    public enum Quality { Low, Super, Custom, Draft }
 
     /// <summary>Standard = lightmaps + light probes when the BSP has probe points (the default); Probes = light probes only;
     /// Lightmap = lightmaps only (on a probe BSP its N probes are reset to zero, as `tool lightmaps` does).
@@ -214,6 +215,38 @@ namespace H2GpuLightmapper.App
         /// <summary>The output path this bake writes (the user's, else the default next to the input).</summary>
         public string MapOutPath { get { return string.IsNullOrWhiteSpace(MapOut) ? DefaultMapOut(MapPath, ResultIsMccFromVista) : Path.GetFullPath(MapOut.Trim().Trim('"')); } }
 
+        // ------------------------------------------------------------------------------------------------------------------ Draft Super (1.7.0)
+        public bool IsDraft { get { return Quality == Quality.Draft; } }
+        public const string DraftLabel = "Draft Super";
+        public const string DraftTip = "Fast path-traced preview bake. Not faithful to the original tool. Needs a DirectX ray tracing GPU (RTX 20-series / RX 6000 or newer)";
+        public const string DraftNote = "Draft Super: a fast path-traced bake (modern_pt); NOT the original tool's lightmap";
+        public const string DraftNeedsPayload = "Draft Super needs the path tracer (modern_pt.exe) of this version's tools, which is not installed here.";
+
+        /// <summary>The options Draft Super cannot honour, one plain line each (empty = none). They are refused before anything is written; Draft never falls back to another path by itself.</summary>
+        public List<string> DraftRefusals()
+        {
+            var r = new List<string>();
+            if (!IsDraft) return r;
+            const string P = "Draft Super: ";
+            if (IsMapBake) r.Add(P + "baking from a .map is not available (use Super or Low).");
+            if (Ao || Mode == BakeMode.AoOnly) r.Add(P + "ambient occlusion is not available (use Super or Low).");
+            if (Mode == BakeMode.Probes || Mode == BakeMode.AoOnly || Mode == BakeMode.SeamStitch)
+                r.Add(P + "only the lightmap is baked: use the lightmap mode (--mode lightmap); light probes, AO-only and seam-stitch-only are not available.");
+            if (CapturePath) r.Add(P + "the old capture path is not available (Draft always builds the capture from your tags).");
+            if (ReuseCapture) r.Add(P + "an existing capture cannot be reused (Draft makes no capture of that kind).");
+            if (NoOverlap) r.Add(P + "--no-overlap does not apply.");
+            if (ExactVertexLighting) r.Add(P + "2004 exact vertex lighting is not available (use Super).");
+            if (SceneryPermutationFix) r.Add(P + "the scenery multi permutation fix is not available (use Super).");
+            if (FillWideHoles) r.Add(P + "filling wide dark holes is not available (use Super).");
+            if (RebakeHint) r.Add(P + "the re-bake speedup does not apply.");
+            if (ForceCompat) r.Add(P + "compatibility mode (DF64) does not apply: Draft needs a DirectX ray tracing GPU.");
+            if (Responsive) r.Add(P + "'" + ResponsiveLabel + "' does not apply to Draft.");
+            if (DirectSamplesOptIn || DirectSamplesGiven) r.Add(P + "direct light samples are a Custom-quality setting.");
+            if (!Fixes) r.Add(P + "the dev option --dev-no-fixes does not apply.");
+            if (Photons != PhotonsDefault || Rays != RaysDefault) r.Add(P + "photon and ray counts are Custom-quality settings.");
+            return r;
+        }
+
         public static BakeOptions Defaults() { return new BakeOptions(); }
 
         public BakeOptions Clone() { var c = (BakeOptions)MemberwiseClone(); c.SkyCubemaps = new List<KeyValuePair<string, string>>(SkyCubemaps); return c; }
@@ -346,6 +379,7 @@ namespace H2GpuLightmapper.App
         public List<string> Validate(bool customAvailable)
         {
             var e = new List<string>();
+            if (IsDraft) { e.AddRange(DraftRefusals()); if (IsMapBake) return e; }
             if (IsMapBake) return ValidateMapBake(customAvailable);
             if (string.IsNullOrWhiteSpace(Root)) e.Add("no H2EK folder given");
             if (string.IsNullOrWhiteSpace(ScenarioRel)) e.Add("no scenario given");
@@ -447,6 +481,7 @@ namespace H2GpuLightmapper.App
                 return m;
             }
             var s = "quality " + QualityToken;
+            if (IsDraft) s = "quality draft (" + DraftLabel + ": fast path-traced, NOT the original tool's lightmap)";
             if (Quality == Quality.Custom) s += string.Format(CultureInfo.InvariantCulture, " (Experimental: {0:N0} photons, MC {1} = {2:N0} rays per gather call)", Photons, Rays, RaysPerCall(Rays));
             s += "   mode " + ModeToken + (IsAoOnly ? " (AO added to the installed lightmap; no lighting is baked)" : IsSeamStitchOnly ? " (the installed lightmap's seams stitched; no lighting is baked)" : "");
             s += "   AO " + (Ao ? string.Format(CultureInfo.InvariantCulture, "on (strength {0}, exponent {1})", AoStrength, AoExponent) : "off");

@@ -88,7 +88,11 @@
     "rebuild": "py native\\gpucheck\\build_gpucheck.py"},
    {"to": "standalone/gpucheck_plain.exe", "from": "PROJ:build/gpucheck/gpucheck_plain.exe", "role": "built:N2", "label": "S1.6",
     "record": "PROJ:build/gpucheck/build_gpucheck.json", "record_key": "gpucheck_plain", "source": "PROJ:native/gpucheck/gpucheck.cpp",
-    "rebuild": "py native\\gpucheck\\build_gpucheck.py"}
+    "rebuild": "py native\\gpucheck\\build_gpucheck.py"},
+   {"to": "modern/modern_pt.exe", "from": "PROJ:build/modern_pt/modern_pt.exe", "role": "built:draft", "label": "1.7.0 Draft Super path tracer",
+    "record": "PROJ:build/modern_pt/build_modern_pt.json", "record_key": "modern_pt", "source": "PROJ:native/modern_pt/modern_pt.cpp",
+    "comment": "1.7.0: the Draft Super quality's D3D12 / DXR 1.1 path tracer (private source native/modern_pt; DXIL shaders embedded). --check-dxr = the capability test the app runs once per session. VERSIONINFO + an asInvoker manifest, /Brepro. The exe is pinned by its md5 in the build record (MSVC 14.44 /O2 is not always bit-reproducible for this file: the record says how many builds were compared).",
+    "rebuild": "py -I -B native/modern_pt/build_modern_pt.py"}
   ],
   "new": [
    {"to": "standalone/sh_stage.py", "from": "PROJ:src/standalone/sh_stage.py", "role": "new:N1", "label": "S1.5"},

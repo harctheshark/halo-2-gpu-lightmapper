@@ -171,7 +171,7 @@ def t_inst_equals_production():
     results the S1.1-S1.8 steps tested"""
     c = inst_component()
     declared = (set(EXPECT_PATCHED) | set(EXPECT_UPSTREAMED) | set(EXPECT_POST) | set(EXPECT_BUILT) | set(EXPECT_NEW) |
-                {'standalone/gpucheck.exe', 'standalone/gpucheck_plain.exe'})
+                {'standalone/gpucheck.exe', 'standalone/gpucheck_plain.exe', 'modern/modern_pt.exe'})
     rep = stage_report()
     srcmap = {r['path']: r for r in rep['files']}
     twins = {f['path']: f['md5'] for f in c['files']}
@@ -224,6 +224,9 @@ def t_inst_equals_production():
             check(f['md5'] == want, '%s %s != %s' % (p, f['md5'], want))
         elif p.startswith('tagchain/'):      # 1.6.0: the tags-only chain package: byte copies of src/tagchain (the md5 list is tests/rel160/tagchain_files.json)
             check(f['md5'] == L.md5_file(os.path.join(PROJ, 'src', 'tagchain', *p[len('tagchain/'):].split('/'))), '%s != src/tagchain' % p)
+        elif p == 'modern/modern_pt.exe':      # 1.7.0: the Draft Super path tracer = the build record's exe (private source native/modern_pt)
+            rec = json.load(open(os.path.join(PROJ, 'build', 'modern_pt', 'build_modern_pt.json')))
+            check(f['md5'] == rec['modern_pt']['md5'] and r.get('role') == 'built:draft', '%s %s / %s' % (p, f['md5'], r.get('role')))
         elif p.startswith('standalone/gpucheck'):
             rec = json.load(open(os.path.join(PROJ, 'build', 'gpucheck', 'build_gpucheck.json')))
             check(f['md5'] == rec['gpucheck_plain' if 'plain' in p else 'gpucheck']['md5'], p)

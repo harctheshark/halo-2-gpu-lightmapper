@@ -59,6 +59,11 @@ namespace H2GpuLightmapper.Pipeline
         public const string AssembleCheckSet = "assemble-check-set";
         public const string Install = "install";
         public const string Verify = "verify";
+        // ---- 1.7.0 Draft Super (always in this order, after the optional backup): the tags-only chain with --modern, the path tracer, the vertex directions, the direct tag writer
+        public const string DraftChain = "draft-chain";
+        public const string DraftPt = "draft-pt";
+        public const string DraftVertdir = "draft-vertdir";
+        public const string DraftWriter = "draft-writer";
     }
 
     public sealed class PlanStep
@@ -137,6 +142,8 @@ namespace H2GpuLightmapper.Pipeline
         public string InstallBackupDir, Marker;
         /// <summary>r31: the captureless decision (null = no new lightmap capture in this plan).</summary>
         public TagChainPlan Captureless;
+        /// <summary>1.7.0 Draft Super: the path tracer's exe and what is known about DirectX ray tracing at planning time (the real answer comes from modern_pt --check-dxr when the run starts).</summary>
+        public string DraftModernPt, DraftDxrNote;
         public string LtmpName, TagDir;
         public ChildEnvironment Env;
         public List<PlanStep> Steps = new List<PlanStep>();
@@ -214,7 +221,7 @@ namespace H2GpuLightmapper.Pipeline
                 j.Add("params", s.Params);
                 return (object)j;
             }).ToList();
-            return new JObj().Add("schema", "h2lm-bake-plan/1").Add("dryRun", dryRun).Add("appVersion", AppVersion).Add("payload", PayloadSource)
+            var pj = new JObj().Add("schema", "h2lm-bake-plan/1").Add("dryRun", dryRun).Add("appVersion", AppVersion).Add("payload", PayloadSource)
                 .Add("options", new JObj().Add("root", o.Root).Add("scenario", o.ScenarioRel).Add("bsp", o.Bsp).Add("bspRel", o.BspRel).Add("quality", o.QualityToken)
                     .Add("photons", o.Quality == Quality.Custom ? (object)o.Photons : null).Add("rays", o.Quality == Quality.Custom ? (object)(long)o.Rays : null)
                     .Add("mode", o.ModeToken).Add("ao", o.Ao).Add("aoStrength", o.AoStrength).Add("aoExponent", o.AoExponent).Add("aoTag", o.Ao ? o.AoTag : null).Add("aoForce", o.AoForce)
@@ -239,6 +246,9 @@ namespace H2GpuLightmapper.Pipeline
                 .Add("uiSteps", UiSteps.Select(x => (object)x.ToString()).ToList())
                 .Add("env", env).Add("envInherited", inherited.Cast<object>().ToList())
                 .Add("steps", steps).Add("notes", Notes.Cast<object>().ToList()).Add("warnings", Warnings.Cast<object>().ToList());
+            // 1.7.0: only a Draft Super plan has this key (the other qualities' plan dumps stay byte-identical to 1.6.0's)
+            if (o.IsDraft) pj.Add("draft", new JObj().Add("modernPt", DraftModernPt).Add("farm", Out).Add("dxr", DraftDxrNote).Add("notCpuFaithful", true));
+            return pj;
         }
 
         public string ToText(bool dryRun, bool withEnv = true)
@@ -254,7 +264,7 @@ namespace H2GpuLightmapper.Pipeline
             sb.AppendLine("  engine    " + Engine);
             sb.AppendLine("  map       " + o.ScenarioRel + "   bsp " + o.Bsp);
             sb.AppendLine("  options   " + o.Summary());
-            sb.AppendLine("  precision " + PrecisionLine);
+            sb.AppendLine("  precision " + (o.IsDraft ? "not applicable (Draft Super runs its own DirectX ray tracing kernels)" : PrecisionLine));
             sb.AppendLine("  workers   " + (Worker.HasValue ? "farm_w" + Worker.Value.ToString("D2", CultureInfo.InvariantCulture) + (WorkerNote != null ? " (" + WorkerNote + ")" : "") : "-")
                           + "   probe " + (ProbeWorker.HasValue ? "farm_w" + ProbeWorker.Value.ToString("D2", CultureInfo.InvariantCulture) + (ProbeWorkerNote != null ? " (" + ProbeWorkerNote + ")" : "") : SingleCapture ? "the lightmap worker (one capture)" : "-"));
             sb.AppendLine("  probes    " + ProbePoints + " point(s)" + (ProbePointsAssumed ? " ASSUMED (dry run: pass --probe-points N; a real run queries the scenario)" : "")
@@ -262,7 +272,9 @@ namespace H2GpuLightmapper.Pipeline
             if (Limits != null && Limits.VramBytes.HasValue)
                 sb.AppendLine("  gpu mem   " + (Limits.VramBytes.Value / 1048576L).ToString("N0", CultureInfo.InvariantCulture) + " MiB (" + Limits.Source + ") -> "
                               + (Limits.Changes ? "gpu_bake gets" + (Limits.MaxCallsPerPart > 0 ? " -MaxCallsPerPart " + Limits.MaxCallsPerPart : "") + (Limits.BufCapMB > 0 ? " -BufCapMB " + Limits.BufCapMB : "") : "nothing extra (the production argv)"));
-            if (Captureless != null)
+            if (Captureless != null && Captureless.Modern)
+                sb.AppendLine("  draft     the tags-only chain (" + Captureless.Driver + " --modern), then " + DraftModernPt + " (DirectX ray tracing: " + DraftDxrNote + "), build_vertdir, the direct tag writer; no tool capture, no bake program");
+            else if (Captureless != null)
                 sb.AppendLine("  capture   " + (Captureless.Use ? "from the tags (tags-only chain " + Captureless.Driver + ", then the bake program with -SkipCapture" + (Captureless.Overlap ? "; it starts at chain step 20" : "") + "); if the chain refuses or fails: the capture path"
                                                                  : "the capture path (" + Captureless.Why + ")"));
             if (LightmapReuseNote != null) sb.AppendLine("  capture   lightmap: " + LightmapReuseNote);

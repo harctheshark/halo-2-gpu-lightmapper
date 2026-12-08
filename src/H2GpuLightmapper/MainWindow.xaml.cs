@@ -89,6 +89,7 @@ namespace H2GpuLightmapper
             // review fixes: Custom only with the guarded engine (or the explicit unguarded dev flag); Lightprobes only with the
             // T4 probe flag; AO only when the payload proved its AO engine (findings 16, 14, 15)
             QCustom.Visibility = _host.CustomAvailable ? Visibility.Visible : Visibility.Collapsed;
+            // 1.7.0 Draft Super: HIDDEN (XAML starts it Collapsed) until the start-up check in OnLoaded finds a DirectX ray tracing (DXR 1.1) GPU
             MProbes.Visibility = _host.ProbesEnabled ? Visibility.Visible : Visibility.Collapsed;
             _aoAvailable = _host.AoEnabled(out _aoWhy);
             if (!_aoAvailable && AoCheck != null) { AoCheck.IsChecked = false; }
@@ -120,6 +121,7 @@ namespace H2GpuLightmapper
                 SetStatus(Palette.Bad, "This build cannot bake: " + _host.PayloadError);
                 BakeBtn.IsEnabled = false;
             }
+            StartDraftShowCheck();
             if (_g.Preset != null)
             {
                 foreach (var p in _g.Preset.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim().ToLowerInvariant()))
@@ -128,6 +130,7 @@ namespace H2GpuLightmapper
                     {
                         case "custom": if (QCustom.Visibility == Visibility.Visible) QCustom.IsChecked = true; break;
                         case "low": QLow.IsChecked = true; break;
+                        case "draft": if (QDraft.Visibility == Visibility.Visible) QDraft.IsChecked = true; else _pendingDraft = true; break;
                         case "ao": AoCheck.IsChecked = true; break;
                         case "advanced": AdvancedExpander.IsExpanded = true; break;
                         case "probes": if (MProbes.Visibility == Visibility.Visible) MProbes.IsChecked = true; break;
@@ -735,11 +738,71 @@ namespace H2GpuLightmapper
 
         // ================================================================== options
 
+        private bool _dxrAsked;
+        private bool _pendingDraft;   // a "draft" preset that arrived before the start-up check finished
+
+        /// <summary>1.7.0 (user, 2026-12-07): Draft Super is HIDDEN unless the PC has a DirectX ray tracing (DXR 1.1) GPU. One check at
+        /// start-up, off the UI thread (<see cref="AppHost.DraftShowCheck"/>); the bake still refuses on its own modern_pt check.</summary>
+        private void StartDraftShowCheck()
+        {
+            string exe = null;
+            try { if (_host.HasPayload && !string.IsNullOrEmpty(_root)) exe = InstLayout.Full(_host.Resolve(_root).InstDir, InstLayout.ModernPt); } catch (Exception) { exe = null; }
+            Task.Run(() => _host.DraftShowCheck(exe)).ContinueWith(t =>
+            {
+                var r = t.Status == TaskStatus.RanToCompletion ? t.Result : new DxrStatus { Ok = false, Text = "the ray tracing check could not run" };
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (r.Ok)
+                    {
+                        QDraft.Visibility = Visibility.Visible;
+                        Log(Palette.Dim, "Draft Super available: " + r.Text);
+                        if (_pendingDraft) QDraft.IsChecked = true;
+                    }
+                    else
+                    {
+                        Log(Palette.Dim, "Draft Super hidden: " + r.Text);
+                        DraftUnavailable(r.Text);
+                    }
+                    _pendingDraft = false;
+                    UpdateOptionUi();
+                }));
+            });
+        }
+
+        private void DraftUnavailable(string why)
+        {
+            QDraft.Visibility = Visibility.Collapsed;
+            QDraft.ToolTip = new ToolTip { Content = new TextBlock { Text = BakeOptions.DraftTip + "\n\nNot available: " + why, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 } };
+            if (QDraft.IsChecked == true) QSuper.IsChecked = true;
+        }
+
+        /// <summary>Draft Super was chosen: ask the GPU once per session (modern_pt.exe --check-dxr on a worker thread) when the runtime is already unpacked; the bake asks again after unpacking.</summary>
+        private void DraftChosen()
+        {
+            if (_dxrAsked || !_host.HasPayload || string.IsNullOrEmpty(_root)) return;
+            string exe;
+            try { exe = InstLayout.Full(_host.Resolve(_root).InstDir, InstLayout.ModernPt); } catch (Exception) { return; }
+            if (!File.Exists(exe)) return;
+            _dxrAsked = true;
+            Task.Run(() => _host.CheckDxr(exe)).ContinueWith(t =>
+            {
+                var r = t.Status == TaskStatus.RanToCompletion ? t.Result : new DxrStatus { Ok = false, Text = "the ray tracing check could not run" };
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (r.Ok) { Log(Palette.Dim, "Draft Super: " + r.Text); return; }
+                    Log(Palette.Bad, "Draft Super is not available: " + r.Text);
+                    DraftUnavailable(r.Text);
+                    UpdateOptionUi();
+                }));
+            });
+        }
+
         private void Option_Changed(object sender, RoutedEventArgs e)
         {
             if (!IsInitialized) return;
+            if (sender == QDraft && QDraft.IsChecked == true) DraftChosen();
             UpdateOptionUi();
-            if (!_suppress && (sender == QLow || sender == QSuper || sender == QCustom || sender == MStandard || sender == MProbes || sender == MLightmap || sender == MAoOnly || sender == MSeamStitch)) RefreshReuse();
+            if (!_suppress && (sender == QLow || sender == QSuper || sender == QDraft || sender == QCustom || sender == MStandard || sender == MProbes || sender == MLightmap || sender == MAoOnly || sender == MSeamStitch)) RefreshReuse();
         }
 
         private void Number_Changed(object sender, TextChangedEventArgs e)
@@ -767,12 +830,13 @@ namespace H2GpuLightmapper
             errors = new List<string>();
             var o = BakeOptions.Defaults();
             o.Root = _root; o.ScenarioRel = CurScenario; o.Bsp = CurBsp; o.BspRel = CurBspRel;
-            o.Quality = QLow.IsChecked == true ? Quality.Low : QCustom.IsChecked == true && QCustom.Visibility == Visibility.Visible ? Quality.Custom : Quality.Super;
+            o.Quality = QLow.IsChecked == true ? Quality.Low : QDraft.IsChecked == true ? Quality.Draft : QCustom.IsChecked == true && QCustom.Visibility == Visibility.Visible ? Quality.Custom : Quality.Super;
             long p; int r; double d;
             if (long.TryParse((PhotonsBox.Text ?? "").Replace(",", "").Replace("_", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out p)) o.Photons = p;
             else if (o.Quality == Quality.Custom) { errors.Add("photons: not a whole number"); o.Photons = -1; }
             if (int.TryParse((RaysBox.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out r)) o.Rays = r;
             else if (o.Quality == Quality.Custom) { errors.Add("gather rays: not a whole number"); o.Rays = -1; }
+            if (o.Quality == Quality.Draft) { o.Photons = BakeOptions.PhotonsDefault; o.Rays = BakeOptions.RaysDefault; }      // the Custom boxes are not Draft's
             o.Mode = MProbes.IsChecked == true ? BakeMode.Probes : MLightmap.IsChecked == true ? BakeMode.Lightmap : MAoOnly.IsChecked == true && !IsMapSource ? BakeMode.AoOnly
                    : MSeamStitch.IsChecked == true && !IsMapSource ? BakeMode.SeamStitch : BakeMode.Standard;
             o.Ao = (AoCheck.IsChecked == true || o.Mode == BakeMode.AoOnly) && o.Mode != BakeMode.Probes && o.Mode != BakeMode.SeamStitch;

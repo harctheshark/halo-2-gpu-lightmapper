@@ -25,13 +25,13 @@ namespace H2GpuLightmapper.Cli
 
         private static readonly string[] HostValues = { "--payload-dir", "--localappdata", "--alias-localappdata", "--alias-volume-root", "--rt-py", "--dev-h2conv-home", "--dev-tagchain" };
         // --dev-custom: accepted and IGNORED since 0.6.1 (Custom needs no switch; old scripts keep working)
-        private static readonly string[] HostSwitches = { "--dev-custom", "--dev-custom-unguarded", "--dev-probes" };
+        private static readonly string[] HostSwitches = { "--dev-custom", "--dev-custom-unguarded", "--dev-probes", "--dev-simulate-no-dxr" };
 
         public const string Usage =
 @"H2 GPU Lightmapper -- command line (the same exe as the window; no window opens)
 
   ""H2 GPU Lightmapper.exe"" --cli bake --h2ek DIR --scenario S --bsp B
-        [--quality low|super|custom] [--photons N --rays M [--direct-samples K]] [--mode standard|probes|lightmap|ao|stitch]
+        [--quality low|super|custom|draft] [--photons N --rays M [--direct-samples K]] [--mode standard|probes|lightmap|ao|stitch]
         [--ao [--ao-strength X] [--ao-exponent Y]] [--force] [--reuse-capture] [--capture-path] [--no-overlap] [--no-install] [--yes]
         [--ao-fallback stop|install] [--probes-fallback stop|install] [--install-retries N [--install-retry-wait-s S]]
         [--responsive] [--exact-vertex-lighting] [--scenery-permutation-fix] [--stitch-seams]
@@ -76,6 +76,10 @@ namespace H2GpuLightmapper.Cli
   stitched (the texels next to its seams change so both sides of every seam on a flat or gently curved surface agree; only the two lightmap bitmaps
   change) and the result is installed like any bake (the current set is backed up first). It stops, in words and without writing anything, when the
   scenario / BSP has no lightmap yet or the lightmap does not belong to the BSP. Not the original tool's output; not for a .map bake.
+  --quality draft = Draft Super (1.7.0): a fast, fully path-traced lightmap (DirectX ray tracing) built from your tags. NOT faithful to the original tool
+  (Super is the exact tier). Needs a DirectX 12 GPU with ray tracing tier 1.1 (RTX 20-series / RX 6000 or newer); without one it is refused before anything
+  is written. Lightmap only: AO, light probes, --mode ao|stitch|probes, a .map bake, --capture-path, --reuse-capture, --exact-vertex-lighting,
+  --scenery-permutation-fix, --fill-wide-holes, --rebake-hint and the Custom settings are refused with one line each; it never falls back to another path.
   Defaults (reset every launch): --quality super, --mode standard, AO off (strength 1.0, exponent 0.5), a new capture, install.
   AO and light probes need the direct tag writer's stage; when a map falls back to the tool writer the bake stops (exit 3),
   or with --ao-fallback install (AO) / --probes-fallback install (light probes: they are RESET to zero, like tool lightmaps)
@@ -185,7 +189,7 @@ namespace H2GpuLightmapper.Cli
             {
                 PayloadDir = a.Get("--payload-dir"), LocalAppData = a.Get("--localappdata"), AliasLocalAppData = a.Get("--alias-localappdata"),
                 AliasVolumeRoot = a.Get("--alias-volume-root"), RtPyDir = a.Get("--rt-py"), DevH2convHome = a.Get("--dev-h2conv-home"), TagChainDir = a.Get("--dev-tagchain"),
-                DevCustomUnguarded = a.Has("--dev-custom-unguarded"), DevProbes = a.Has("--dev-probes"),
+                DevCustomUnguarded = a.Has("--dev-custom-unguarded"), DevProbes = a.Has("--dev-probes"), SimulateNoDxr = a.Has("--dev-simulate-no-dxr"),
             };
         }
 
@@ -230,8 +234,8 @@ namespace H2GpuLightmapper.Cli
             if (mp == null && o.MapOut != null) a.Errors.Add("--map-out is only for --map");
             if (mp == null && o.SkyCubemaps.Count > 0) a.Errors.Add("--sky-cubemap is only for --map (a scenario bake has no sky cube-map choice)");
             if (mp != null && !string.IsNullOrWhiteSpace(o.ScenarioRel)) a.Errors.Add("give --scenario or --map, not both");
-            string q = a.Choice("--quality", "super", "low", "super", "custom");
-            o.Quality = q == "low" ? Quality.Low : q == "custom" ? Quality.Custom : Quality.Super;
+            string q = a.Choice("--quality", "super", "low", "super", "custom", "draft");
+            o.Quality = q == "low" ? Quality.Low : q == "custom" ? Quality.Custom : q == "draft" ? Quality.Draft : Quality.Super;
             var p = a.GetLong("--photons");
             var r = a.GetInt("--rays");
             if ((p.HasValue || r.HasValue) && o.Quality != Quality.Custom) a.Errors.Add("--photons / --rays are only valid with --quality custom");

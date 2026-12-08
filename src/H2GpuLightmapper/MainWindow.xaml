@@ -104,6 +104,8 @@
                                          ToolTip="Production Low (quick structural checks)"/>
                             <RadioButton x:Name="QSuper" GroupName="Q" Content="Super" IsChecked="True" Checked="Option_Changed"
                                          ToolTip="The validated product: SS 4, 20,000,000 photons, MC 8"/>
+                            <RadioButton x:Name="QDraft" GroupName="Q" Content="Draft Super" Checked="Option_Changed" Visibility="Collapsed"
+                                         ToolTip="Fast path-traced preview bake. Not faithful to the original tool. Needs a DirectX ray tracing GPU (RTX 20-series / RX 6000 or newer)"/>
                             <RadioButton x:Name="QCustom" GroupName="Q" Content="Custom (Experimental)" Checked="Option_Changed" Visibility="Collapsed"
                                          ToolTip="Experimental. Photons and gather rays of your choice (the tool's 'cuban' row, rewritten in memory). Only Super's own values are validated; large values bake for hours."/>
                         </StackPanel>

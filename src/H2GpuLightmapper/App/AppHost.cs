@@ -34,6 +34,16 @@ namespace H2GpuLightmapper.App
         public string DevH2convHome;
         /// <summary>r31 (dev) --dev-tagchain: the tags-only chain folder (tagchain_app.py + proto\) the captureless route runs.</summary>
         public string TagChainDir;
+        /// <summary>1.7.0 --dev-simulate-no-dxr (also env H2LM_SIMULATE_NO_DXR=1, settings.json "simulateNoDxr": true): Draft Super behaves as on a GPU without DirectX ray tracing 1.1.</summary>
+        public bool SimulateNoDxr;
+    }
+
+    /// <summary>The answer of modern_pt.exe --check-dxr (or the simulated one).</summary>
+    public sealed class DxrStatus
+    {
+        public bool Ok, Simulated;
+        /// <summary>The device line modern_pt printed ("DXR-CHECK ok: NVIDIA ... (23.6 GB), DXR tier 1.1"), or the plain reason.</summary>
+        public string Text;
     }
 
     public sealed class AppHost
@@ -272,6 +282,94 @@ namespace H2GpuLightmapper.App
 
         /// <summary>Does every engine this bake would run have Compatibility mode (DF64)?</summary>
         public bool EngineHasCompat(BakeOptions o) { return CompatEngineWhy(o) == null; }
+
+        // ------------------------------------------------------------------------------------------------------------------ 1.7.0 Draft Super
+        public const string SimulateNoDxrEnv = "H2LM_SIMULATE_NO_DXR";
+        public const string NoDxrText = "Draft Super needs a DirectX 12 GPU with ray tracing tier 1.1 (RTX 20-series / RX 6000 or newer); this PC has none that qualifies.";
+        private DxrStatus _dxr;
+
+        /// <summary>Is "no DXR" being simulated (CLI --dev-simulate-no-dxr, env H2LM_SIMULATE_NO_DXR=1, settings.json simulateNoDxr)?</summary>
+        public bool DxrSimulatedOff
+        {
+            get
+            {
+                if (Config.SimulateNoDxr || SettingFlag("simulateNoDxr")) return true;
+                string e = Environment.GetEnvironmentVariable(SimulateNoDxrEnv);
+                return !string.IsNullOrEmpty(e) && e != "0";
+            }
+        }
+
+        /// <summary>The payload carries the Draft Super path tracer (INST\modern\modern_pt.exe, listed in the MANIFEST). Null = yes; else the plain reason.</summary>
+        public string DraftPayloadWhy
+        {
+            get
+            {
+                if (Manifest == null) return PayloadError ?? "no payload";
+                return Manifest.InstComponent.Has(InstLayout.ModernPt) ? null : BakeOptions.DraftNeedsPayload;
+            }
+        }
+
+        /// <summary>Draft Super's capability test, once per session: the simulation answers first (nothing is run); else <c>modern_pt.exe --check-dxr</c> of the
+        /// extracted INST folder (exit 0 = a DirectX 12 adapter with ray tracing tier 1.1). The result is cached for the session; a failure to start the
+        /// program counts as "not available" with the reason. <paramref name="modernPtExe"/> may be null when the runtime is not extracted yet: then only the
+        /// simulation (and the payload check) can answer, and the answer is not cached.</summary>
+        public DxrStatus CheckDxr(string modernPtExe)
+        {
+            if (DxrSimulatedOff) return new DxrStatus { Ok = false, Simulated = true, Text = NoDxrText + " (simulated: " + (Config.SimulateNoDxr ? "--dev-simulate-no-dxr" : SimulateNoDxrEnv + " / settings) ") };
+            string why = DraftPayloadWhy;
+            if (why != null) return new DxrStatus { Ok = false, Text = why };
+            var c = _dxr;
+            if (c != null) return c;
+            if (string.IsNullOrEmpty(modernPtExe) || !File.Exists(modernPtExe)) return new DxrStatus { Ok = true, Text = "not checked yet (the runtime is not unpacked)" };
+            var r = RunDxrCheck(modernPtExe);
+            _dxr = r;
+            return r;
+        }
+
+        private DxrProbe.Result _uiProbe;
+
+        /// <summary>1.7.0 (user, 2026-12-07: "Hidden if the user doesn't have a RT capable card"): should the WINDOW show Draft Super at all?
+        /// Answers without unpacking anything: the simulation and the payload check first, then modern_pt's answer if it already ran this
+        /// session, else the in-process <see cref="DxrProbe"/> (the same rule as modern_pt --check-dxr). Only when that test itself fails
+        /// (an exception, never on a plain "no") does it fall back to modern_pt.exe if unpacked, else it shows the choice and lets the bake's
+        /// own modern_pt check decide. Ok = show it. Call it off the UI thread.</summary>
+        public DxrStatus DraftShowCheck(string modernPtExe)
+        {
+            if (DxrSimulatedOff) return CheckDxr(null);
+            string why = DraftPayloadWhy;
+            if (why != null) return new DxrStatus { Ok = false, Text = why };
+            var c = _dxr;
+            if (c != null) return c;
+            var p = _uiProbe ?? (_uiProbe = DxrProbe.Check());
+            if (!p.Inconclusive) return new DxrStatus { Ok = p.Ok, Text = p.Ok ? p.Text : NoDxrText + " [" + p.Text + "]" };
+            if (!string.IsNullOrEmpty(modernPtExe) && File.Exists(modernPtExe)) return CheckDxr(modernPtExe);
+            return new DxrStatus { Ok = true, Text = "not checked (" + p.Text + "); the bake checks again" };
+        }
+
+        private static DxrStatus RunDxrCheck(string exe)
+        {
+            var lines = new System.Collections.Generic.List<string>();
+            try
+            {
+                var jo = new H2Lm.Proc.JobProcessOptions
+                {
+                    FileName = exe, Arguments = new System.Collections.Generic.List<string> { "--check-dxr" }, WorkingDirectory = Path.GetDirectoryName(exe),
+                    Environment = H2Lm.Proc.ChildEnvironment.FromCurrentProcess(),
+                    OnStdoutLine = l => { if (l != null) lock (lines) lines.Add(l); },
+                    OnStderrLine = l => { if (l != null) lock (lines) lines.Add(l); },
+                };
+                using (var jp = H2Lm.Proc.JobProcess.Start(jo))
+                {
+                    if (!jp.WaitForExit(60000)) { jp.Terminate(1); jp.WaitForExit(5000); return new DxrStatus { Ok = false, Text = "the ray tracing check did not finish within 60 s" }; }
+                    int rc = unchecked((int)jp.ExitCode);
+                    string text;
+                    lock (lines) text = lines.Count > 0 ? lines[lines.Count - 1].Trim() : "";
+                    if (rc == 0) return new DxrStatus { Ok = true, Text = text.Length > 0 ? text : "DXR tier 1.1" };
+                    return new DxrStatus { Ok = false, Text = NoDxrText + (text.Length > 0 ? " [" + text + "]" : " [the check exited with " + rc + "]") };
+                }
+            }
+            catch (Exception e) { return new DxrStatus { Ok = false, Text = "the ray tracing check could not run (" + e.Message + ")" }; }
+        }
 
         private bool SettingFlag(string name)
         {

@@ -42,6 +42,12 @@ namespace H2GpuLightmapper.Pipeline
         public const string TagIoDir = "v043-tagwriter";
         public const string TagIo = "v043-tagwriter/lmw_tagio.py";
         public const string GpuCheckPlain = "gpucheck_plain.exe";
+        /// <summary>1.7.0 Draft Super: the D3D12 / DXR path tracer that fills the lightmap's result files (modern_pt.exe; --check-dxr = the capability test).</summary>
+        public const string ModernPt = "modern/modern_pt.exe";
+        /// <summary>1.7.0 Draft Super: the vertex-direction builder the engine's own flow runs after its GPU phases (INST root).</summary>
+        public const string BuildVertdir = "build_vertdir.py";
+        /// <summary>1.7.0 Draft Super: the direct tag writer (the engine's own lm_tagwriter.py).</summary>
+        public const string LmTagwriter = "engine_v373/v043-tagwriter/lm_tagwriter.py";
         /// <summary>0.6.8: the engine-owned list of a farm's phase-3/4 products (pipeline_guard.py BAKE_PRODUCTS + what the bake program deletes
         /// before its phase 3), which the after-bake slim removes. Backslash form: joined with Path.Combine. Absent = farms are never kept.</summary>
         public const string FarmProductsRel = "standalone\\farm_products.json";

@@ -172,7 +172,8 @@ namespace H2GpuLightmapper.Tests
         /// 1 = gpu_ao.py (+ the AO engine copy's parameter list names -WriterOnly / -ToolOverlay), 2 = gpu_lightprobes.py, 3 = both; 0 = a 0.6.4 payload. Use with crossBspEngine.</param>
         public string BuildPayload(string dir, bool? aoFeature = true, bool? probesFeature = null, bool customEngine = false, bool? driveRootFeature = null,
                                    bool sceneryEngine = true, bool customSceneryEngine = true, bool compatEngine = false, bool? customCompatEngine = null, bool? aoCompatEngine = null,
-                                   bool crossBspEngine = false, int splitBspDrivers = 0, bool mapbakeComponent = false, bool? farmsFeature = null, bool singleCaptureEngine = false)
+                                   bool crossBspEngine = false, int splitBspDrivers = 0, bool mapbakeComponent = false, bool? farmsFeature = null, bool singleCaptureEngine = false,
+                                   int draftEngine = 0)
         {
             bool custCompat = customCompatEngine ?? compatEngine, aoCompat = aoCompatEngine ?? compatEngine;
             // another file set needs another extraction dir name (same length: the DLL slot / path budget must not change)
@@ -197,6 +198,9 @@ namespace H2GpuLightmapper.Tests
             if (farmsFeature == true) instDirName = "0.5.0-s25ffff";
             // 1.4.0 single capture: another file set, another dir name of the same length (13)
             if (singleCaptureEngine) instDirName = farmsFeature == true ? "0.5.0-s25sngf" : customEngine ? "0.5.0-s25sngc" : "0.5.0-s25sngl";
+            // 1.7.0 Draft Super: draftEngine 1 = the INST also carries the path tracer (modern\modern_pt.exe = the fake bake program exe + fake_gpu_bake.py = fake_draft_tools.py), build_vertdir.py,
+            // engine_v373\v043-tagwriter\lm_tagwriter.py and a tagchain\ folder, all stand-ins; 2 = the same, but the fake GPU has no DXR tier 1.1 (--check-dxr exits 1)
+            if (draftEngine != 0) instDirName = draftEngine == 1 ? "0.5.0-s25mdrn" : "0.5.0-s25mdrx";
             Func<byte[], bool, byte[]> mark = (b, on) => on ? b.Concat(new UTF8Encoding(false).GetBytes("\nSPLIT_BSP_SUPPORT = 1\n")).ToArray() : b;
             Func<byte[], bool, byte[]> markSingle = (b, on) => on ? b.Concat(new UTF8Encoding(false).GetBytes("\nREUSE_LATTICE_SUPPORT = 1\n")).ToArray() : b;
             // One engine folder = the fake bake program + the fake script it runs + its parameter list. The variants (older engines) leave names out of the list.
@@ -241,6 +245,17 @@ namespace H2GpuLightmapper.Tests
                     new F { Path = "v043-tagwriter/lmw_defs.json", Data = File.ReadAllBytes(FxTagDefs) },
                 }),
             };
+            if (draftEngine != 0)
+            {
+                byte[] tools = File.ReadAllBytes(Fixture("fake_draft_tools.py"));
+                byte[] toolsPt = draftEngine == 2 ? txt(Encoding.UTF8.GetString(tools).Replace("NO_DXR = 0", "NO_DXR = 1")) : tools;
+                comps[1].Item4.Add(new F { Path = "modern/modern_pt.exe", Data = File.ReadAllBytes(FakeBakeExe) });      // the fake bake program's exe runs fake_gpu_bake.py from its own folder
+                comps[1].Item4.Add(new F { Path = "modern/fake_gpu_bake.py", Data = toolsPt });
+                comps[1].Item4.Add(new F { Path = "build_vertdir.py", Data = tools });
+                comps[1].Item4.Add(new F { Path = "engine_v373/v043-tagwriter/lm_tagwriter.py", Data = tools });
+                comps[1].Item4.Add(new F { Path = "tagchain/tagchain_app.py", Data = tools });
+                comps[1].Item4.Add(new F { Path = "tagchain/proto/e2e_nocap.py", Data = txt("# stand-in\n") });
+            }
             comps[1].Item4.AddRange(engineFiles("engine_v373", sceneryEngine, crossBspEngine, compatEngine));
             comps[1].Item4.AddRange(engineFiles("_research/ao/dev_AO", false, (splitBspDrivers & 1) != 0, aoCompat));      // the AO engine copy: the gpu_ao driver starts its bake program
             if (customEngine) comps[1].Item4.AddRange(engineFiles("engine_custom", customSceneryEngine, crossBspEngine, custCompat));
@@ -353,7 +368,9 @@ namespace H2GpuLightmapper.Tests
         /// environment must be built from scratch, design section 5).</summary>
         public ChildEnvironment ExeEnv()
         {
-            return ChildEnvironment.FromCurrentProcess().Set("GPULM_SKY_HI", "1").Set("GPULM_SURF_SAMPCHUNK", "8").Set("OSOYOOS_INJECTOR_PATCH_QUALITY", "x")
+            // 1.7.0: the fake path tracer (the fake bake program's exe) starts `py` from its PATH, which the app's own --check-dxr run inherits: the test runtime's py first
+            string basePath = Environment.GetEnvironmentVariable("PATH") ?? "";
+            return ChildEnvironment.FromCurrentProcess().Set("PATH", PyDir + ";" + basePath).Set("GPULM_SKY_HI", "1").Set("GPULM_SURF_SAMPCHUNK", "8").Set("OSOYOOS_INJECTOR_PATCH_QUALITY", "x")
                 .Set("PYTHONPATH", @"C:\bogus\pythonpath").Set("PYTHONHOME", @"C:\bogus\pythonhome").Set("H2LM_ROOT", @"C:\bogus\root").Set("PSModulePath", @"C:\bogus\modules")     // PSModulePath: an inherited shell variable never reaches the children
                 .Set("DEVP_SB_PAD", "3").Set("DEVP_PROF_EXIT", "1").Set(SecretName, SecretValue);
         }

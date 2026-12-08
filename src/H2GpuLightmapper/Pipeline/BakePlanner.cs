@@ -79,6 +79,8 @@ namespace H2GpuLightmapper.Pipeline
         public bool SingleCapture;
         /// <summary>r31: the captureless decision (TagChain.Decide); null = not decided (the capture path, as before).</summary>
         public TagChainPlan TagChain;
+        /// <summary>1.7.0 Draft Super: what is known about DirectX ray tracing when the plan is built (the device line modern_pt --check-dxr printed, or the dry run's note).</summary>
+        public string DraftDxr;
     }
 
     public static class BakePlanner
@@ -174,7 +176,7 @@ namespace H2GpuLightmapper.Pipeline
                 Root = rt.Root, Work = rt.Work, InstDir = rt.InstDir, SlotBase = rt.SlotBase, RunDir = pi.RunDir, RunDirPredicted = pi.RunDirPredicted,
                 Worker = pi.Worker, ProbeWorker = pi.ProbeWorker, WorkerNote = pi.WorkerNote, ProbeWorkerNote = pi.ProbeWorkerNote,
                 ProbePoints = pi.ProbePoints, ProbePointsAssumed = pi.ProbePointsAssumed,
-                ProbePath = NeedsProbes(o, pi.ProbePoints), Install = !o.StageOnly,
+                ProbePath = !o.IsDraft && NeedsProbes(o, pi.ProbePoints), Install = !o.StageOnly,
                 ReuseLightmapCapture = pi.ReuseLightmap, ReuseProbeCapture = pi.ReuseProbe,
                 LightmapReuseNote = pi.LightmapReuseNote, ProbeReuseNote = pi.ProbeReuseNote,
                 LtmpName = set.LtmpName, TagDir = set.TagDir,
@@ -191,7 +193,13 @@ namespace H2GpuLightmapper.Pipeline
                 p.Notes.Add("compatibility mode (DF64): this GPU has no FP64, so fullgpu runs its FP32-only double-single kernels (chosen by the engine itself; nothing is passed). Experimental: the lightmap matched full precision in testing; the bake may be slower");
             else if (pi.Precision == PrecisionMode.CompatForced)
                 p.Notes.Add(BakeOptions.ForceCompatNote + "; the lightmap matched full precision in testing; the bake may be slower");
-            if (pi.Precision == PrecisionMode.Unknown && pi.EngineHasCompat)
+            if (o.IsDraft)
+            {
+                p.Notes.Add(BakeOptions.DraftNote);
+                p.Notes.Add("Draft Super runs no bake program and never the 2004 tool: the tags-only chain makes the run folder, modern_pt.exe path-traces the lightmap on the GPU (DirectX ray tracing), "
+                            + "build_vertdir and the direct tag writer (with seam stitching) write the stage; the install gates are the same as every other bake's. Super stays the exact tier.");
+            }
+            else if (pi.Precision == PrecisionMode.Unknown && pi.EngineHasCompat)
                 p.Notes.Add("precision is decided by the GPU when the bake starts: gpucheck reports it and fullgpu picks the kernels; a GPU without FP64 runs in Compatibility mode (DF64)");
             if (pi.Limits != null)
                 foreach (var ln in pi.Limits.Notes)
@@ -253,7 +261,20 @@ namespace H2GpuLightmapper.Pipeline
             }
 
             string rest = null;              // where the installed / final stage comes from
-            if (o.Mode == BakeMode.AoOnly)
+            if (o.IsDraft)
+            {
+                rest = AddDraft(p, pi, set, engineDir);
+                p.FinalStage = rest;
+                if (p.Install)
+                {
+                    int dn = pi.Worker.Value;
+                    p.InstallStage = rest;
+                    p.Marker = StartupRecovery.InstallMarkerPath(work, dn);
+                    p.InstallBackupDir = Path.Combine(runDir, RunFolder.BackupDirName);
+                    p.LmwInstallPy = Path.Combine(engineDir, "v043-tagwriter", "lmw_install.py");
+                }
+            }
+            else if (o.Mode == BakeMode.AoOnly)
             {
                 rest = AddAoOnly(p, pi, set, engineDir);
                 p.FinalStage = rest;
@@ -449,7 +470,7 @@ namespace H2GpuLightmapper.Pipeline
                 }));
                 ins.Params.Add("stage", p.InstallStage).Add("targetDir", set.TagDir).Add("backupDir", p.InstallBackupDir).Add("marker", p.Marker)
                           .Add("onExit2", "nothing changed, the stage is kept: Retry after closing Sapien / Guerilla").Add("onExit1", "offer lmw_install restore from the backup dir");
-                if (o.Mode != BakeMode.Probes && !o.Ao && !p.ProbePath)
+                if (o.Mode != BakeMode.Probes && !o.Ao && !p.ProbePath && !o.IsDraft)
                     ins.Params.Add("same", "gpu_bake's [4b] lmw_install.py (its own $TW copy) on the KEEP copy of its stage, backup RUN\\tagbak, marker in KEEP; with Retry");
             }
             if (p.Install)
@@ -627,9 +648,76 @@ namespace H2GpuLightmapper.Pipeline
             return fin;
         }
 
+        public const int DraftStepTimeoutMs = 30 * 60 * 1000;
+
+        /// <summary>1.7.0 Draft Super: no bake program. After the optional backup: the tags-only chain with --modern (run folder in the worker folder), modern_pt.exe --run
+        /// (the DirectX ray tracing path tracer fills the result files), build_vertdir.py --stamp (per-vertex directions), lm_tagwriter.py --stitch-seams (the stage in
+        /// OUT\tagw_stage; --tool is only md5-pinned, never run), then the same install gates as every bake: lmw_validate --check-set, the stage check, the verified copy to
+        /// RUN\final_stage (the install's and the stage-only result's source). Returns RUN\final_stage.</summary>
+        private static string AddDraft(BakePlan p, PlanInput pi, TagSet set, string engineDir)
+        {
+            var o = pi.O;
+            var rt = pi.Rt;
+            int n = pi.Worker ?? throw new InvalidOperationException("no lightmap worker");
+            string outN = FarmDir(rt.Farms, n);
+            p.Out = outN;
+            var tc = pi.TagChain;
+            if (tc == null || !tc.Use || !tc.Modern) throw new InvalidOperationException("Draft Super needs the tags-only chain: " + (tc == null ? "not decided" : tc.Why));
+            p.Captureless = tc;
+            string modern = InstLayout.Full(rt.InstDir, InstLayout.ModernPt);
+            p.DraftModernPt = modern;
+            p.Engine = modern;          // no bake program runs: the engine line of the plan names the path tracer
+            p.DraftDxrNote = pi.DraftDxr ?? "checked when the bake starts (modern_pt.exe --check-dxr)";
+            string wn = n.ToString("D2", CultureInfo.InvariantCulture);
+            string stage = Path.Combine(outN, "tagw_stage");
+
+            var c = p.Add(new PlanStep
+            {
+                Id = StepIds.DraftChain, UiStep = StepId.Capture, Kind = PlanStepKind.Process, FileName = tc.PyExe, Cwd = tc.Dir, TimeoutMs = tc.TimeoutMs,
+                Title = "tags-only chain --modern: the run folder from the tags into farm_w" + wn + " (no tool capture; never the capture path)",
+            });
+            c.Args.AddRange(tc.Args(o, rt.Root, outN));
+            c.Params.Add("farm", outN).Add("sandbox", tc.SandboxRoot).Add("env", "the shell's own environment without the pipeline / Python variables (the chain's)")
+                    .Add("onFail", "the bake stops; Draft Super never falls back to the capture path");
+
+            var pt = p.Add(new PlanStep
+            {
+                Id = StepIds.DraftPt, UiStep = StepId.GpuBake, Kind = PlanStepKind.Process, FileName = modern, Cwd = rt.Work, TimeoutMs = DraftStepTimeoutMs,
+                Title = "modern_pt.exe --run farm_w" + wn + ": the DirectX ray tracing path tracer fills the lightmap's result files",
+            });
+            pt.Args.AddRange(new[] { "--run", outN });
+
+            var vd = p.Add(new PlanStep
+            {
+                Id = StepIds.DraftVertdir, UiStep = StepId.TagWriter, Kind = PlanStepKind.Process, FileName = rt.PyExe, Cwd = rt.Work, TimeoutMs = DraftStepTimeoutMs,
+                Title = "build_vertdir.py --stamp: the per-vertex directions of farm_w" + wn,
+            });
+            vd.Args.AddRange(new[] { "-B", InstLayout.Full(rt.InstDir, InstLayout.BuildVertdir), outN, "--stamp" });
+
+            var wr = p.Add(new PlanStep
+            {
+                Id = StepIds.DraftWriter, UiStep = StepId.TagWriter, Kind = PlanStepKind.Process, FileName = rt.PyExe, Cwd = rt.Work, TimeoutMs = DraftStepTimeoutMs,
+                Title = "lm_tagwriter.py --stitch-seams: the direct tag writer -> OUT\\tagw_stage (nothing is installed)",
+            });
+            string scenDir = BakeOptions.BspFolder(o.ScenarioRel);
+            wr.Args.AddRange(new[] { "-B", Path.Combine(engineDir, "v043-tagwriter", "lm_tagwriter.py"), "--run-dir", outN, "--skeleton", Path.Combine(outN, "skeleton"), "--stage", stage,
+                                     "--bsp", o.BspTagFile(set.TagDir), "--scenario", set.ScenarioFile, "--tags-root", Path.Combine(rt.Root, "tags"),
+                                     "--tool", Path.Combine(rt.Root, "tool_fast.exe"), "--threads", "4", "--lightmap-name", (scenDir.Length > 0 ? scenDir + "\\" : "") + set.Prefix, "--stitch-seams" });
+            wr.Params.Add("tool", "--tool is only md5-pinned by the writer (the field definitions' identity); no tool program is ever started");
+
+            AddValidate(p, rt, set, o, stage, Path.Combine(outN, "tagw_validate.json"), "the Draft Super stage").UiStep = StepId.TagWriter;
+            var chk = p.Add(new PlanStep { Id = StepIds.StageCheck, UiStep = StepId.TagWriter, Kind = PlanStepKind.Shell, Title = "require the direct writer's stage (a 'written' tagw_report.json made by this run)" });
+            chk.Params.Add("report", Path.Combine(stage, "tagw_report.json")).Add("else", "the run FAILS (nothing was written to the tags)");
+
+            string fin = Path.Combine(p.RunDir, "final_stage");
+            var cp = p.Add(new PlanStep { Id = StepIds.CopyFinalStage, UiStep = StepId.TagWriter, Kind = PlanStepKind.Shell, Title = "copy the final stage to RUN\\final_stage (the files tagw_report.json lists, md5-verified; the farm is temporary)" });
+            cp.Params.Add("from", stage).Add("to", fin);
+            return fin;
+        }
+
         /// <summary>Review fix (finding 21): py INST\engine_v373\v043-tagwriter\lmw_validate.py --check-set DIR --bsp &lt;live bsp&gt;
         /// --json F -- the same gate gpu_bake's Invoke-TagWriterStage runs on its own stage; nothing is installed unless it exits 0.</summary>
-        private static void AddValidate(BakePlan p, ResolvedRuntime rt, TagSet set, BakeOptions o, string dir, string json, string what)
+        private static PlanStep AddValidate(BakePlan p, ResolvedRuntime rt, TagSet set, BakeOptions o, string dir, string json, string what)
         {
             var v = p.Add(new PlanStep
             {
@@ -638,6 +726,7 @@ namespace H2GpuLightmapper.Pipeline
             });
             v.Args.AddRange(new[] { InstLayout.Full(rt.InstDir, InstLayout.LmwValidate), "--check-set", dir, "--bsp", o.BspTagFile(set.TagDir), "--json", json });
             v.Params.Add("onFail", "nothing is installed; the stage is kept");
+            return v;
         }
 
         private static void AddProbeBake(BakePlan p, PlanInput pi, TagSet set, string ltmpSrc, string engineDir)
