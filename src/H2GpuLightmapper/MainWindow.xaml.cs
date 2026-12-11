@@ -692,7 +692,22 @@ namespace H2GpuLightmapper
             return string.Join("  ·  ", parts);
         }
 
-        /// <summary>The reuse checkbox: enabled only when the capture record matches (section 7), otherwise disabled with the reason.</summary>
+        /// <summary>The capture-reuse verdict for one BSP (the lightmap worker, or the probe worker in Lightprobes mode); null when it has no capture yet.
+        /// Shared by the reuse checkbox and "Bake all BSPs" (which decides reuse per BSP). Runs off the UI thread.</summary>
+        private ReuseVerdict ReuseVerdictFor(string root, string scen, string bsp, BakeOptions o, Lazy<TagsFingerprint> tags = null)
+        {
+            string work = ShellPaths.WorkOf(root);
+            if (tags == null) { var set = TagSet.For(root, scen, bsp); tags = new Lazy<TagsFingerprint>(() => TagsFingerprint.Compute(root, set)); }
+            bool probes = o.Mode == BakeMode.Probes;
+            int? w = WorkerPeek.Registered(work, scen, bsp, probes);
+            if (!w.HasValue) return null;
+            string engineRel = BakePlanner.GpuBakeRel(o, _host.Manifest);
+            var t = tags;
+            return CaptureRecord.Evaluate(BakePlanner.FarmDir(_host.Installer.FarmRootOf(work), w.Value), CaptureIdentity.For(o, _host.Manifest, root, engineRel, probes), scen, bsp, probes, () => t.Value);
+        }
+
+        /// <summary>The reuse checkbox: enabled only when the capture record matches (section 7), otherwise disabled with the reason.
+        /// 1.7.1: with "Bake all BSPs" ticked it stays tickable (each BSP's own capture then decides, RunNextOfAll).</summary>
         private void RefreshReuse()
         {
             string root = _root, scen = CurScenario, bsp = CurBsp;
@@ -706,14 +721,11 @@ namespace H2GpuLightmapper
                 string work = ShellPaths.WorkOf(root);
                 var set = TagSet.For(root, scen, bsp);
                 var tags = new Lazy<TagsFingerprint>(() => TagsFingerprint.Compute(root, set));
-                bool probes = o.Mode == BakeMode.Probes;
-                int? w = WorkerPeek.Registered(work, scen, bsp, probes);
                 string engineRel = BakePlanner.GpuBakeRel(o, _host.Manifest);
-                ReuseVerdict v = null;
+                ReuseVerdict v = ReuseVerdictFor(root, scen, bsp, o, tags);
                 string extra = null;
-                if (w.HasValue)
+                if (v != null)
                 {
-                    v = CaptureRecord.Evaluate(BakePlanner.FarmDir(_host.Installer.FarmRootOf(work), w.Value), CaptureIdentity.For(o, _host.Manifest, root, engineRel, probes), scen, bsp, probes, () => tags.Value);
                     if (o.Mode == BakeMode.Standard && points > 0)
                     {
                         int? m = WorkerPeek.Registered(work, scen, bsp, true);
@@ -726,11 +738,13 @@ namespace H2GpuLightmapper
                     if (ver != _reuseVersion) return;
                     bool stitch = o.Mode == BakeMode.SeamStitch;          // 1.5 Seam stitch only makes no capture
                     bool ok = v != null && v.Allowed && !stitch;
+                    bool all = AllBspsOn && !stitch;                     // 1.7.1: each BSP's own capture decides in an all-BSPs run
                     _suppress = true;
-                    ReuseCheck.IsEnabled = ok && !_busy;
-                    if (!ok) ReuseCheck.IsChecked = false;
+                    ReuseCheck.IsEnabled = (ok || all) && !_busy;
+                    if (!ok && !all) ReuseCheck.IsChecked = false;
                     _suppress = false;
                     ReuseReason.Text = stitch ? "Not used by Seam stitch only (no capture is made)." : v == null ? "No capture of this map yet (a new one is made)." : ok ? v.Describe().Replace("reusable: ", "Reusable: ") + (extra != null ? "; " + extra : "") : "Not reusable: " + v.Reason;
+                    if (all) ReuseReason.Text = "All BSPs: each BSP reuses its own capture when it is still valid, the others make a new one.  (" + CurBsp + ": " + ReuseReason.Text + ")";
                     ReuseReason.Foreground = ok && v.TagsChanged ? Palette.Warn : Palette.Dim;
                 }));
             });
@@ -999,7 +1013,10 @@ namespace H2GpuLightmapper
             else
             {
                 lead = StageOnlyCheck.IsChecked == true ? "Stage only, nothing is written to  " : "This bake writes to  ";
-                tail = CurScenario == null ? "   ·  pick a scenario" : "   ·  " + CurScenario + (CurBsp != null ? " / " + CurBsp : "");
+                tail = CurScenario == null ? "   ·  pick a scenario"
+                     : _all != null ? "   ·  " + CurScenario + " / " + (CurBsp ?? "?") + "  (BSP " + _all.Index + " of " + _all.Total + ")"
+                     : AllBspsOn ? "   ·  " + CurScenario + " / all " + ((BspCombo.ItemsSource as List<BspChoice>) ?? new List<BspChoice>()).Count + " BSPs"
+                     : "   ·  " + CurScenario + (CurBsp != null ? " / " + CurBsp : "");
             }
             TargetLead.Text = lead; TargetRoot.Text = root; TargetTail.Text = tail;
             TargetLine.ToolTip = lead.Trim() + " " + root + tail.Replace("   ·  ", "\n");
@@ -1044,8 +1061,15 @@ namespace H2GpuLightmapper
                 StartMapBake(o);
                 return;
             }
+            if (AllBspsOn) { StartAllBsps(o); return; }
             if (!o.StageOnly && _g.Snapshot == null && MessageBox.Show(this, "Bake " + o.ScenarioRel + " / " + o.Bsp + "?\n\nIn the H2EK folder:\n" + o.Root + "\n\n" + o.Summary() + "\n\nThe current lightmap is backed up first; Restore previous lightmap puts it back.",
                                                  "H2 GPU Lightmapper", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            SaveBakeSettings(o);
+            StartScenarioBake(o);
+        }
+
+        private void SaveBakeSettings(BakeOptions o)
+        {
             try
             {
                 _settings.Remember(o.Root);
@@ -1053,13 +1077,19 @@ namespace H2GpuLightmapper
                 _settings.Save();
             }
             catch (Exception ex) { Log(Palette.Warn, "settings.json not saved: " + ex.Message); }
+        }
+
+        /// <summary>One scenario bake of o's BSP (the Bake button, or one step of "Bake all BSPs"); OnBakeDone runs when it ends.</summary>
+        private void StartScenarioBake(BakeOptions o)
+        {
             var s = new BakeSession(_host, o, new SessionOptions { SkipPreflight = _g.SkipPreflight, SkipGpuCheck = _g.SkipGpuCheck });
             var prog = StartProgress(false, o);           // 0.6.12: the live progress model (before the events are hooked: they feed it)
             s.Info += m => { prog.OnLine(m, DateTime.UtcNow); Enqueue(new LogItem { Text = m, Brush = m.StartsWith("REFUSED", StringComparison.Ordinal) ? Palette.Bad : Palette.Dim }); };
             s.Line += l => { prog.OnLine(l.Text, l.Utc); if (l.Kind != LineKind.Progress) Enqueue(new LogItem { Text = l.IsErr ? "ERR| " + l.Text : l.Text, Brush = Palette.ForLine(l) }); };
             s.StatusChanged += st => Dispatcher.BeginInvoke(new Action(() => OnRunStatus(st)));
             s.Planned += p => Dispatcher.BeginInvoke(new Action(() => OnPlanned(p)));
-            s.Ask = AskOnUi;
+            var run = _all;
+            s.Ask = run != null ? (Func<Prompt, bool>)(p => AskInAllRun(run, p)) : AskOnUi;
             _session = s;
             _bakeStarted = DateTime.UtcNow;
             var hist = History.Load(_work);
@@ -1067,7 +1097,7 @@ namespace H2GpuLightmapper
             _eta = o.Quality == Quality.Custom ? History.CustomEta(hist, o.ScenarioRel, o.Bsp, o.Photons, o.Rays, out basis) : History.PlainEta(hist, o.ScenarioRel, o.Bsp, o.QualityToken);
             _planSteps = null;
             SetBusy(true);
-            SetStatus(Palette.Fg, "Preparing: preflight, runtime check, map query…");
+            SetStatus(Palette.Fg, AllBspsPrefix() + "Preparing: preflight, runtime check, map query…");
             Task.Run(() => s.Execute()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => OnBakeDone(s, t.Status == TaskStatus.RanToCompletion ? t.Result : 3, t.Exception))));
         }
 
@@ -1172,7 +1202,7 @@ namespace H2GpuLightmapper
                 // 0.6.12: the progress model owns the chips, the bar and the times (RefreshProgress, every second)
                 if (st.Step != null && Enum.TryParse(st.Step, out cur)) _prog.OnStep(cur, DateTime.UtcNow);
                 if (st.State == RunState.Waiting) SetStatus(Palette.Warn, "Waiting for " + (st.WaitingFor ?? "the GPU lock") + " …");
-                else if (!st.IsFinal) SetStatus(Palette.Fg, (st.CancelRequested ? (st.CancelDeferred ? "Cancelling after the tag write finishes… " : "Cancelling… ") : "")
+                else if (!st.IsFinal) SetStatus(Palette.Fg, AllBspsPrefix() + (st.CancelRequested ? (st.CancelDeferred ? "Cancelling after the tag write finishes… " : "Cancelling… ") : "")
                                                   + (st.Step ?? "") + (st.Phase != null ? "  [" + st.Phase + "] " + st.PhaseTitle : ""));
                 RefreshProgress();
                 return;
@@ -1195,7 +1225,7 @@ namespace H2GpuLightmapper
                 Bar.Value = total > 0 ? 1000 * before / total : 0;
             }
             if (st.State == RunState.Waiting) SetStatus(Palette.Warn, "Waiting for " + (st.WaitingFor ?? "the GPU lock") + " …");
-            else if (!st.IsFinal) SetStatus(Palette.Fg, (st.CancelRequested ? (st.CancelDeferred ? "Cancelling after the tag write finishes… " : "Cancelling… ") : "")
+            else if (!st.IsFinal) SetStatus(Palette.Fg, AllBspsPrefix() + (st.CancelRequested ? (st.CancelDeferred ? "Cancelling after the tag write finishes… " : "Cancelling… ") : "")
                                               + (st.Step ?? "") + (st.Phase != null ? "  [" + st.Phase + "] " + st.PhaseTitle : ""));
             double el = (DateTime.UtcNow - _bakeStarted).TotalSeconds;
             EtaText.Text = History.Dur(el) + (_eta.HasValue ? " / ~" + History.Dur(_eta.Value) : "");
@@ -1226,8 +1256,147 @@ namespace H2GpuLightmapper
                 Dispatcher.BeginInvoke(new Action(() => { SaveSnapshot(_g.Snapshot); Close(); }), DispatcherPriority.ApplicationIdle);
                 return;
             }
+            if (_all != null)
+            {
+                bool retry = _all.DeclinedReuse && code == CliMain.ExitRefused && _all.Current != null;
+                _all.DeclinedReuse = false;
+                if (retry) { _all.Retry = _all.Current; _all.Index--; }       // the same BSP again, with a new capture (AskInAllRun)
+                else _all.Results.Add(new AllBspResult { Bsp = s.Options.Bsp, Code = code, Message = msg });
+                if (code == CliMain.ExitCancelled || _closeAfterBake) _all.Stop = true;
+                if (!_all.Stop && (_all.Pending.Count > 0 || _all.Retry != null))
+                {
+                    SetBusy(true);                     // the next BSP starts at once: the options stay locked between bakes
+                    Dispatcher.BeginInvoke(new Action(RunNextOfAll));
+                    return;
+                }
+                FinishAllBsps();
+            }
             if (_closeAfterBake) { Close(); return; }
             RefreshMap();
+        }
+
+        // ================================================================== 1.7.1: bake all BSPs of the scenario, one after another
+
+        private sealed class AllBspResult { public string Bsp, Message; public int Code; }
+        private sealed class AllBspsRun
+        {
+            public string Scenario;
+            public BakeOptions Template;
+            public bool WantReuse;
+            public int Total, Index;
+            public Queue<BspChoice> Pending;
+            public List<AllBspResult> Results = new List<AllBspResult>();
+            public bool Stop;
+            public BspChoice Current, Retry;
+            public volatile bool DeclinedReuse;       // set by AskInAllRun (bake thread): this BSP's reuse was declined, bake it again with a new capture
+        }
+        private AllBspsRun _all;
+
+        /// <summary>The questions an all-BSPs run answers itself, so a run left alone never stops on one (user, 2026-12-11):
+        /// "tags changed since the capture" -> no, and the BSP is baked again at once with a NEW capture (the accurate choice);
+        /// "add AO again?" -> no, the BSP is skipped (refused, nothing changed). Every install / restore question still asks.</summary>
+        private bool AskInAllRun(AllBspsRun run, Prompt p)
+        {
+            if (p.Kind == PromptKind.ChangedTags)
+            {
+                run.DeclinedReuse = true;
+                Enqueue(new LogItem { Text = "  all BSPs: tags changed since this BSP's capture -- not reusing it; this BSP is baked again with a new capture", Brush = Palette.Warn });
+                return false;
+            }
+            if (p.Kind == PromptKind.AoAgain)
+            {
+                Enqueue(new LogItem { Text = "  all BSPs: AO was already added to this BSP's lightmap -- skipped (not added twice)", Brush = Palette.Warn });
+                return false;
+            }
+            return AskOnUi(p);
+        }
+
+        private bool AllBspsOn { get { return AllBspsCheck != null && AllBspsCheck.IsChecked == true && AllBspsCheck.Visibility == Visibility.Visible && !IsMapSource; } }
+
+        private string AllBspsPrefix()
+        {
+            var a = _all;
+            return a == null ? "" : "BSP " + a.Index + " of " + a.Total + " (" + (CurBsp ?? "?") + "):  ";
+        }
+
+        private void AllBsps_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_suppress || BakeBtn == null) return;
+            BakeBtn.Content = AllBspsOn ? "Bake all BSPs" : "Bake";
+            UpdateTargetUi();
+            RefreshReuse();
+        }
+
+        private void StartAllBsps(BakeOptions o)
+        {
+            var list = (BspCombo.ItemsSource as List<BspChoice> ?? new List<BspChoice>()).ToList();
+            if (list.Count == 0) { MessageBox.Show(this, "This scenario has no BSP that can be baked.", "Bake all BSPs", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            string names = string.Join("\n", list.Select((b, i) => "  " + (i + 1) + ".  " + b.Label));
+            string notes = _bspNotes.Count > 0 ? "\n\nNot in the list (cannot be baked):\n" + string.Join("\n", _bspNotes) : "";
+            bool reuse = o.ReuseCapture || (ReuseCheck.IsChecked == true && o.Mode != BakeMode.SeamStitch);
+            if (!o.StageOnly && _g.Snapshot == null && MessageBox.Show(this, "Bake all " + list.Count + " BSPs of " + o.ScenarioRel + ", one after another?\n\n" + names + notes
+                    + "\n\nIn the H2EK folder:\n" + o.Root + "\n\n" + o.Summary()
+                    + (reuse ? "\n\nReuse existing capture: used for each BSP whose capture is still valid and whose tags have not changed since; the others make a new capture." : "")
+                    + (o.Mode == BakeMode.AoOnly ? "\n\nAO only: a BSP whose lightmap already has AO is skipped (AO is never added twice)." : "")
+                    + "\n\nEach BSP's current lightmap is backed up first; Restore previous lightmap puts it back (per BSP)."
+                    + "\nA BSP that is refused or fails is skipped and the next one still bakes. Cancel stops the whole run.",
+                    "H2 GPU Lightmapper", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            SaveBakeSettings(o);
+            _all = new AllBspsRun { Scenario = o.ScenarioRel, Template = o, WantReuse = reuse, Total = list.Count, Pending = new Queue<BspChoice>(list) };
+            Log(Palette.Accent, "== Bake all BSPs of " + o.ScenarioRel + ": " + string.Join(", ", list.Select(b => b.Name)));
+            SetBusy(true);
+            RunNextOfAll();
+        }
+
+        /// <summary>The next BSP of the run: shown in the BSP box, its reuse decided on its own capture, then baked with the run's options.</summary>
+        private void RunNextOfAll()
+        {
+            var a = _all;
+            if (a == null) return;
+            if (a.Stop || (a.Pending.Count == 0 && a.Retry == null)) { SetBusy(false); FinishAllBsps(); if (_closeAfterBake) Close(); else RefreshMap(); return; }
+            bool retry = a.Retry != null;
+            var b = retry ? a.Retry : a.Pending.Dequeue();
+            a.Retry = null;
+            a.Current = b;
+            a.Index++;
+            _suppress = true;
+            var items = BspCombo.ItemsSource as List<BspChoice>;
+            BspCombo.SelectedItem = items == null ? null : items.FirstOrDefault(x => string.Equals(x.Label, b.Label, StringComparison.OrdinalIgnoreCase));
+            _suppress = false;
+            UpdateTargetUi();
+            List<string> perr;
+            var o = ReadOptions(out perr);            // the options are locked for the whole run: the same values as the template
+            o.ScenarioRel = a.Scenario; o.Bsp = b.Name; o.BspRel = b.Rel;
+            o.ReuseCapture = false;
+            Log(Palette.Accent, "== BSP " + a.Index + " of " + a.Total + ": " + b.Label + (retry ? "  (again, with a new capture)" : ""));
+            if (!a.WantReuse || retry) { StartScenarioBake(o); return; }
+            SetStatus(Palette.Fg, AllBspsPrefix() + "Checking this BSP's capture…");
+            string root = o.Root;
+            Task.Run(() => { try { return ReuseVerdictFor(root, o.ScenarioRel, o.Bsp, o); } catch (Exception) { return null; } })
+                .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_all != a) return;
+                    if (a.Stop) { RunNextOfAll(); return; }
+                    var v = t.Result;
+                    o.ReuseCapture = v != null && v.Allowed && !v.TagsChanged;      // changed tags: a new capture, never the old geometry (and never a question)
+                    Log(Palette.Dim, o.ReuseCapture ? "  reuse: " + v.Describe()
+                                     : "  reuse: " + (v == null ? "no capture of this BSP yet, a new one is made"
+                                                      : v.Allowed ? v.ChangedTagsTotal + " tag(s) changed since the capture, a new capture is made"
+                                                      : "not reusable (" + v.Reason + "), a new capture is made"));
+                    StartScenarioBake(o);
+                })));
+        }
+
+        private void FinishAllBsps()
+        {
+            var a = _all;
+            if (a == null) return;
+            _all = null;
+            int ok = a.Results.Count(r => r.Code == CliMain.ExitOk), bad = a.Results.Count - ok, left = a.Total - a.Results.Count;
+            Log(Palette.Accent, "== Bake all BSPs of " + a.Scenario + " finished: " + ok + " of " + a.Total + " done" + (bad > 0 ? ", " + bad + " not" : "") + (left > 0 ? ", " + left + " not started (cancelled)" : ""));
+            foreach (var r in a.Results) Log(r.Code == CliMain.ExitOk ? Palette.Good : Palette.Bad, "   " + r.Bsp + ": " + r.Message);
+            SetStatus(bad == 0 && left == 0 ? Palette.Good : ok > 0 ? Palette.Warn : Palette.Bad,
+                      "All BSPs: " + ok + " of " + a.Total + " done" + (bad > 0 ? ", " + bad + " refused/failed/cancelled" : "") + (left > 0 ? ", " + left + " not started" : "") + "  (details in the log)");
         }
 
         private void SetBusy(bool busy)
@@ -1240,6 +1409,11 @@ namespace H2GpuLightmapper
 
         private void CancelBtn_Click(object sender, RoutedEventArgs e)
         {
+            if (_all != null)
+            {
+                _all.Stop = true;           // 1.7.1: Cancel stops the whole all-BSPs run, not just the current BSP
+                if (!BakeRunning) { SetStatus(Palette.Warn, "Stopping the all-BSPs run…"); return; }
+            }
             if (BakeRunning) { CancelBake(); SetStatus(Palette.Warn, "Cancelling… (a tag write in progress finishes first)"); return; }
             if (_attachRunDir != null)
             {
@@ -1262,8 +1436,12 @@ namespace H2GpuLightmapper
                 SetStatus(Palette.Warn, "\"" + _op + "\" is writing the lightmap tags -- the window closes as soon as it has finished.");
                 return;
             }
-            if (!BakeRunning) { DetachView(); return; }
-            if (MessageBox.Show(this, "A bake is running. Cancel it and close the window when it has stopped?\n(A tag write in progress always finishes first.)", "H2 GPU Lightmapper",
+            if (!BakeRunning)
+            {
+                if (_all != null) { _all.Stop = true; _all = null; }        // between two BSPs of an all-BSPs run: nothing else starts
+                DetachView(); return;
+            }
+            if (MessageBox.Show(this, "A bake is running" + (_all != null ? " (BSP " + _all.Index + " of " + _all.Total + " of an all-BSPs run)" : "") + ". Cancel it and close the window when it has stopped?\n(A tag write in progress always finishes first.)", "H2 GPU Lightmapper",
                                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
             {
                 _closeAfterBake = true;

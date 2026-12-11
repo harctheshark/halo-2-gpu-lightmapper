@@ -20,6 +20,27 @@ namespace H2GpuLightmapper.Tests
             yield return T("ui: the window's Bake (defaults: Super / Standard / install) on triplicate runs the whole probe path (sandbox)", UiAutoBake);
             yield return T("rules: no recursive delete in the exe and its tests (code rule)", NoRecursiveDelete);
             yield return T("ui 0.6.4: the BSP picker lists structure_bsps entries (labels from BspChoice, engine-gated), selection feeds BakeOptions.BspRel; the scenario picker skips tags\\temp_scenario; the scan result shows names", PickerWiring);
+            yield return T("ui 1.7.1: Bake all BSPs runs every listed BSP in turn (own BspRel, own reuse verdict), continues past a refusal, Cancel/close stop the run, scenario bakes only", AllBspsWiring);
+        }
+
+        private static void AllBspsWiring()
+        {
+            string cs = File.ReadAllText(Path.Combine(C.Project, @"src\H2GpuLightmapper\MainWindow.xaml.cs"));
+            string xaml = File.ReadAllText(Path.Combine(C.Project, @"src\H2GpuLightmapper\MainWindow.xaml"));
+            string map = File.ReadAllText(Path.Combine(C.Project, @"src\H2GpuLightmapper\MainWindow.MapBake.cs"));
+            Assert.Contains(xaml, "x:Name=\"AllBspsCheck\"", "the option is in the window");
+            Assert.True(!Regex.IsMatch(xaml, "x:Name=\"AllBspsCheck\"[^>]*IsChecked=\"True\""), "it is off by default");
+            Assert.Contains(cs, "if (AllBspsOn) { StartAllBsps(o); return; }", "the Bake button starts the run when ticked");
+            Assert.Contains(cs, "o.ScenarioRel = a.Scenario; o.Bsp = b.Name; o.BspRel = b.Rel;", "each step bakes its own BSP (other-folder BSPs keep their tag path)");
+            Assert.Contains(cs, "o.ReuseCapture = v != null && v.Allowed && !v.TagsChanged;", "reuse is decided per BSP from that BSP's own capture; changed tags -> a new capture");
+            Assert.Contains(cs, "s.Ask = run != null ? (Func<Prompt, bool>)(p => AskInAllRun(run, p)) : AskOnUi;", "an all-BSPs bake answers its own questions");
+            Assert.Contains(cs, "if (p.Kind == PromptKind.ChangedTags)", "changed tags are answered (no, then a new capture)");
+            Assert.Contains(cs, "if (retry) { _all.Retry = _all.Current; _all.Index--; }", "a declined reuse bakes the same BSP again");
+            Assert.Contains(cs, "if (p.Kind == PromptKind.AoAgain)", "AO again is answered (no: skipped)");
+            Assert.Contains(cs, "return AskOnUi(p);", "install / restore questions still ask");
+            Assert.Contains(cs, "if (code == CliMain.ExitCancelled || _closeAfterBake) _all.Stop = true;", "only a cancel (or closing) stops the run; a refused or failed BSP does not");
+            Assert.Contains(cs, "_all.Stop = true;           // 1.7.1: Cancel stops the whole all-BSPs run", "Cancel stops the whole run");
+            Assert.Contains(map, "AllBspsCheck.Visibility = map ? Visibility.Collapsed : Visibility.Visible;", "not offered for a .map bake");
         }
 
         private static void PickerWiring()

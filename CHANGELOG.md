@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.1 (2026-12-11)
+
+Exe SHA-256 `f87b927925488dc949e32141aca5dfe8fcc5958d496bfab5ffeb92d1a1f9a794` (28,171,264 bytes).
+
+- **New: bake all BSPs of a scenario, one after another.** Tick "Bake all BSPs of this scenario" under the BSP picker and the Bake button becomes "Bake all BSPs": every BSP in the picker is baked in turn with the same options, each backed up, installed and verified on its own exactly like a single bake (Restore previous lightmap works per BSP). One confirmation lists the BSPs first. The status line says which BSP is baking ("BSP 2 of 5"); at the end the log and the status line give each BSP's result. A BSP that is refused or fails is skipped and the rest still bake; Cancel (or closing the window) stops the whole run. With "Reuse existing capture" ticked, each BSP reuses its own capture when it is still valid and its tags have not changed since, and makes a new one otherwise. So that a run left alone does not stop on a question, it answers two itself: a BSP whose tags changed since its capture gets a new capture (never the old geometry), and in AO only a BSP whose lightmap already has AO is skipped (AO is never added twice); questions about installing or restoring your tags still ask. Not offered for a bake from a `.map` file (one BSP).
+- **Checks.** This release was published without the usual gate run, at the author's request (a user needed the feature): the app builds without warnings; the shell test suite passed (152) on the feature's first version, and after its last change the UI and BSP-picker tests passed (9, including a new test of the all-BSPs wiring and the 3 window tests). No bake was run with the new option before release. Everything else (the engine, the qualities, Draft Super) is 1.7.0's, unchanged.
+- **First start.** 1.7.1 unpacks its own engine folder (`GPU Work\_runtime\1.7.1-197811a3`) once, about 175 MB per H2EK; the 1.7.0 folder next to it can be deleted.
+
 ## 1.7.0 (2026-12-07)
 
 Exe SHA-256 `da2bab70f84d639f8fff6b122a0050f97f173207528cc0141f585408eca8fc96` (28,162,048 bytes).

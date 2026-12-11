@@ -84,6 +84,8 @@ namespace H2GpuLightmapper
             if (map && MSeamStitch.IsChecked == true) { _suppress = true; MStandard.IsChecked = true; _suppress = false; }
             if (map) { ReuseCheck.IsEnabled = false; ReuseReason.Text = "Not used when baking from a .map (every .map bake makes its own capture)."; }
             StageOnlyCheck.IsEnabled = !map && free;
+            AllBspsCheck.Visibility = map ? Visibility.Collapsed : Visibility.Visible;     // 1.7.1: all BSPs is for a scenario bake only
+            BakeBtn.Content = AllBspsOn ? "Bake all BSPs" : "Bake";
             VistaOutCheck.IsEnabled = free;
             MapBrowseBtn.IsEnabled = MapOutBrowseBtn.IsEnabled = free;
             SkyPanel.IsEnabled = free;

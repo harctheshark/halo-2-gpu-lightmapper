@@ -8,7 +8,7 @@ Python or other runtime to install, and no PowerShell.
 > is not affiliated with or endorsed by them. See [Credits and thanks](#credits-and-thanks) and
 > [Transparency](#transparency-this-project-was-vibecoded).
 
-**Release status: release 1.7.0** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
+**Release status: release 1.7.1** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
 the unmodified tags of a Steam H2EK. It is not code-signed and has not been run on a clean Windows install. Read
 [Known issues](#known-issues-fix-in-progress) and [Limits](#limits) before you bake a big map. What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -204,6 +204,8 @@ Start the exe. The H2EK folder and the map are remembered between launches; the 
 2. **Map.** Pick the **Scenario**, then the **BSP**. The BSP list shows every BSP the scenario references; one that lives in
    another folder is labelled with it, for example `01_bsp_1  (from scenarios\solo\01a_tutorial)`. Its lightmap is written beside
    the scenario. Ambient occlusion and light probes work for such a BSP too (0.6.5).
+   Tick **Bake all BSPs of this scenario** (1.7.1) to bake every BSP in the list, one after another, with the same options: each
+   is backed up and installed on its own, a BSP that is refused or fails is skipped, and Cancel stops the whole run.
 3. **Quality**
    - **Low:** quicker, lower quality.
    - **Super** (default): the high quality, the one that is validated against the CPU.
