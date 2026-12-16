@@ -141,6 +141,7 @@ namespace H2GpuLightmapper
                         case "responsive": ResponsiveCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "exactvertex": ExactVertexCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "stitchseams": StitchSeamsCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
+                        case "writep8": WriteP8Check.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "sceneryperm": SceneryPermCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "widefill": FillWideHolesCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "rebakehint": RebakeHintCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
@@ -864,6 +865,7 @@ namespace H2GpuLightmapper
             o.CapturePath = CapturePathCheck.IsChecked == true;      // r31: "Use the old capture path (slower)" -> no tags-only chain
             o.ExactVertexLighting = ExactVertexCheck.IsChecked == true;        // W2 (0.6.3): "2004 Exact Vertex Lighting?" -> gpu_bake -ExactVertexLighting
             o.StitchSeams = StitchSeamsCheck.IsChecked == true;                // 1.5: "Stitch lightmap seams (Experimental)" -> gpu_bake -StitchSeams
+            o.WriteP8 = WriteP8Check.IsChecked == true;                        // 1.7.2: "Also Write P8 Pallets?" -> H2LM_WRITE_P8=1 (BakePlanner.ApplyWriteP8)
             o.SceneryPermutationFix = SceneryPermCheck.IsChecked == true && SceneryPermCheck.IsEnabled;     // engine-gated: a greyed box is never passed on
             o.FillWideHoles = FillWideHolesCheck.IsChecked == true && FillWideHolesCheck.IsEnabled;         // 1.4.0, engine-gated the same way
             o.RebakeHint = RebakeHintCheck.IsChecked == true;        // 0.6.8: GPULM_SKY_HINT=1, reuse bakes only (BakePlanner.ApplyRebakeHint)
@@ -894,6 +896,8 @@ namespace H2GpuLightmapper
             bool stitchMode = MSeamStitch.IsChecked == true && !IsMapSource;      // 1.5 Seam stitch only: no AO, no capture
             if (StitchSeamsCheck.ToolTip == null)
                 StitchSeamsCheck.ToolTip = new ToolTip { Content = new TextBlock { Text = BakeOptions.StitchSeamsTip, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 } };
+            if (WriteP8Check.ToolTip == null)
+                WriteP8Check.ToolTip = new ToolTip { Content = new TextBlock { Text = BakeOptions.WriteP8Tip, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 } };
             // AO only IS the AO layer: the box is ticked and fixed while the mode is on, and comes back as the user had it when the mode is left
             if (aoOnlyMode && !_wasAoOnly) { _aoBeforeAoOnly = AoCheck.IsChecked == true; _wasAoOnly = true; }
             if (!aoOnlyMode && _wasAoOnly) { _wasAoOnly = false; _suppress = true; AoCheck.IsChecked = _aoBeforeAoOnly; _suppress = false; }
@@ -1203,7 +1207,7 @@ namespace H2GpuLightmapper
                 if (st.Step != null && Enum.TryParse(st.Step, out cur)) _prog.OnStep(cur, DateTime.UtcNow);
                 if (st.State == RunState.Waiting) SetStatus(Palette.Warn, "Waiting for " + (st.WaitingFor ?? "the GPU lock") + " …");
                 else if (!st.IsFinal) SetStatus(Palette.Fg, AllBspsPrefix() + (st.CancelRequested ? (st.CancelDeferred ? "Cancelling after the tag write finishes… " : "Cancelling… ") : "")
-                                                  + (st.Step ?? "") + (st.Phase != null ? "  [" + st.Phase + "] " + st.PhaseTitle : ""));
+                                                  + (st.Pass != null ? st.Pass + ": " : "") + (st.Step ?? "") + (st.Phase != null ? "  [" + st.Phase + "] " + st.PhaseTitle : ""));
                 RefreshProgress();
                 return;
             }
@@ -1226,7 +1230,7 @@ namespace H2GpuLightmapper
             }
             if (st.State == RunState.Waiting) SetStatus(Palette.Warn, "Waiting for " + (st.WaitingFor ?? "the GPU lock") + " …");
             else if (!st.IsFinal) SetStatus(Palette.Fg, AllBspsPrefix() + (st.CancelRequested ? (st.CancelDeferred ? "Cancelling after the tag write finishes… " : "Cancelling… ") : "")
-                                              + (st.Step ?? "") + (st.Phase != null ? "  [" + st.Phase + "] " + st.PhaseTitle : ""));
+                                              + (st.Pass != null ? st.Pass + ": " : "") + (st.Step ?? "") + (st.Phase != null ? "  [" + st.Phase + "] " + st.PhaseTitle : ""));
             double el = (DateTime.UtcNow - _bakeStarted).TotalSeconds;
             EtaText.Text = History.Dur(el) + (_eta.HasValue ? " / ~" + History.Dur(_eta.Value) : "");
         }

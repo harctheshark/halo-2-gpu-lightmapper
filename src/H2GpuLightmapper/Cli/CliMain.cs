@@ -34,11 +34,11 @@ namespace H2GpuLightmapper.Cli
         [--quality low|super|custom|draft] [--photons N --rays M [--direct-samples K]] [--mode standard|probes|lightmap|ao|stitch]
         [--ao [--ao-strength X] [--ao-exponent Y]] [--force] [--reuse-capture] [--capture-path] [--no-overlap] [--no-install] [--yes]
         [--ao-fallback stop|install] [--probes-fallback stop|install] [--install-retries N [--install-retry-wait-s S]]
-        [--responsive] [--exact-vertex-lighting] [--scenery-permutation-fix] [--stitch-seams]
+        [--responsive] [--exact-vertex-lighting] [--scenery-permutation-fix] [--stitch-seams] [--write-p8]
         [--dry-run [--json] [--probe-points N] [--assume-vram-mb N [--assume-other-vram-mb N]]]
   ""H2 GPU Lightmapper.exe"" --cli bake --h2ek DIR --map FILE.map [--bsp B] [--map-out OUT.map] [--vista-out yes|no] [--sky-cubemap SKY=BITMAP|none|auto ...]
         [--quality low|super|custom] [--photons N --rays M [--direct-samples K]] [--mode standard|probes|lightmap] [--ao [--ao-strength X --ao-exponent Y]]
-        [--responsive] [--exact-vertex-lighting] [--scenery-permutation-fix] [--stitch-seams] [--dry-run [--json]]
+        [--responsive] [--exact-vertex-lighting] [--scenery-permutation-fix] [--stitch-seams] [--write-p8] [--dry-run [--json]]
         --direct-samples K (1-64, Custom quality only, opt-in): each sun, sky-light and surface-light pass runs K times with different random numbers and
         the results are averaged, which smooths grain in direct light (K = 4 halves it; those passes take K times as long). Same lighting, less grain;
         not the 2004 tool's exact noise pattern.
@@ -69,7 +69,7 @@ namespace H2GpuLightmapper.Cli
 
   --mode ao = AO only: no lighting is baked. The lightmap that is ALREADY in the tags (made by this program, the stock tool or Bungie) gets ambient occlusion added
   (--ao-strength / --ao-exponent as for --ao; --ao is implied). It makes a capture of the geometry (or --reuse-capture), traces the occlusion, applies it to the installed
-  lightmap's pixels (truecolor, P8 regenerated, vertex-lit records) and installs the result like any bake (the current set is backed up first). It stops, in words and
+  lightmap's pixels (truecolor, its P8 bitmap, vertex-lit records) and installs the result like any bake (the current set is backed up first). It stops, in words and
   without writing anything, when the scenario / BSP has no lightmap yet, the lightmap does not belong to the BSP or its pixels do not match the geometry, or when the
   install record says AO is in it already (a second AO would darken the same places twice): --force adds it again anyway. Not for a .map bake.
   --mode stitch = Seam stitch only (EXPERIMENTAL): no lighting is baked and no capture is made. The seams of the lightmap that is ALREADY in the tags are
@@ -114,6 +114,10 @@ namespace H2GpuLightmapper.Cli
   layer's stage gets --stitch-seams: the tag writer changes the texels next to lightmap seams so both sides agree, which removes the hard straight lines
   a coarse lightmap shows where two lightmap patches meet on a flat surface (shadows elsewhere keep their sharpness). Not the original tool's output.
   Off = the argv is exactly what it was before the option existed.
+  --write-p8 = the window's Advanced settings ""Also Write P8 Pallets?"": every engine process of the bake gets H2LM_WRITE_P8=1 in its environment (the
+  argv is unchanged), so the tag writer also writes the exact 8-bit palette (P8) copy of the lightmap (up to about a minute longer on big maps). Sapien and
+  MCC draw the truecolor lightmap and never read P8 (an original-Xbox leftover). Off (the default) = nothing is added and the tag writer writes a one-colour
+  placeholder P8 instead.
   --scenery-permutation-fix = the window's Advanced settings ""Scenery Multi Permutation Fix (Experimental Improvement)"": every gpu_bake of the bake gets
   -SceneryOwnPermutationOnly (a fallback for scenery that draws more than one shape from one tag: only the shape the game draws casts shadows, ground hidden
   inside scenery is filled from its surroundings, a variant's own pieces get lit; it differs from the 2004 tool on purpose, and a capture is reusable only by a
@@ -266,6 +270,7 @@ namespace H2GpuLightmapper.Cli
             o.ExactVertexLighting = a.Has("--exact-vertex-lighting");
             o.SceneryPermutationFix = a.Has("--scenery-permutation-fix");
             o.StitchSeams = a.Has("--stitch-seams");             // 1.5: -StitchSeams on the lightmap bakes (Advanced "Stitch lightmap seams (Experimental)")
+            o.WriteP8 = a.Has("--write-p8");                     // 1.7.2: H2LM_WRITE_P8=1 on every engine process (Advanced "Also Write P8 Pallets?")
             o.FillWideHoles = a.Has("--fill-wide-holes");          // 1.4.0: -FillWideHoles 16 on the lightmap bakes (Advanced "Fill wide dark holes")
             o.RebakeHint = a.Has("--rebake-hint");        // 0.6.8: GPULM_SKY_HINT=1 on reuse bakes (Advanced "Re-bake speedup")
             var ds = a.GetInt("--direct-samples");          // 0.6.12: the opt-in direct sample multiplier (Custom quality only: BakeOptions.Validate refuses it otherwise)
@@ -285,7 +290,7 @@ namespace H2GpuLightmapper.Cli
             var a = ParseFor(args, start + 1,
                 new[] { "--h2ek", "--scenario", "--bsp", "--map", "--map-out", "--vista-out", "--quality", "--photons", "--rays", "--direct-samples", "--mode", "--ao-strength", "--ao-exponent", "--ao-fallback", "--probes-fallback",
                         "--worker", "--probe-worker", "--dev-max-calls", "--probe-points", "--assume-vram-mb", "--assume-other-vram-mb", "--lock-wait-min", "--lock-poll-s", "--cancel-file", "--install-retries", "--install-retry-wait-s", "--dev-simulate-quarantine" },
-                new[] { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" },
+                new[] { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--write-p8", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" },
                 new[] { "--sky-cubemap" });
             var o = BakeOptionsFrom(a);
             var so = new SessionOptions

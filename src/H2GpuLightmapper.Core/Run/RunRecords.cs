@@ -23,6 +23,9 @@ namespace H2GpuLightmapper.Core.Run
         public int Worker;
         public RunState State = RunState.Preparing;
         public string Step, Phase, PhaseTitle, Reason, WaitingFor, BackupDir, InstallBackupDir, Marker;
+        /// <summary>1.7.2: set while a SECOND pass of the bake runs (the capture path after the bake from the tags, or the tool
+        /// write-back's own re-bake), so the status line says so instead of looking stuck on the step before it. null otherwise.</summary>
+        public string Pass;
         public bool InTagWrite, CancelRequested, CancelDeferred;
         public DateTime StartedUtc = DateTime.UtcNow, UpdatedUtc = DateTime.UtcNow;
         public DateTime? EndedUtc;
@@ -39,7 +42,7 @@ namespace H2GpuLightmapper.Core.Run
         public JObj ToJObj()
         {
             return new JObj().Add("schema", 1).Add("runTag", RunTag).Add("state", State.ToString().ToUpperInvariant()).Add("step", Step)
-                .Add("phase", Phase).Add("phaseTitle", PhaseTitle).Add("inTagWrite", InTagWrite).Add("cancelRequested", CancelRequested)
+                .Add("phase", Phase).Add("phaseTitle", PhaseTitle).Add("pass", Pass).Add("inTagWrite", InTagWrite).Add("cancelRequested", CancelRequested)
                 .Add("cancelDeferred", CancelDeferred).Add("startedUtc", StartedUtc).Add("updatedUtc", UpdatedUtc).Add("endedUtc", EndedUtc)
                 .Add("exitCode", ExitCode).Add("reason", Reason).Add("waitingFor", WaitingFor).Add("shellPid", ShellPid)
                 .Add("shellStartUtc", ProcessInfo.FormatTicks(ShellStartTicks)).Add("scenario", Scenario).Add("bsp", Bsp).Add("worker", Worker)
@@ -63,7 +66,7 @@ namespace H2GpuLightmapper.Core.Run
             s.RunTag = j.Str("runTag"); s.Scenario = j.Str("scenario"); s.Bsp = j.Str("bsp"); s.Worker = j.Int("worker") ?? 0;
             RunState st;
             if (Enum.TryParse(j.Str("state") ?? "", true, out st)) s.State = st;
-            s.Step = j.Str("step"); s.Phase = j.Str("phase"); s.PhaseTitle = j.Str("phaseTitle"); s.Reason = j.Str("reason");
+            s.Step = j.Str("step"); s.Phase = j.Str("phase"); s.PhaseTitle = j.Str("phaseTitle"); s.Pass = j.Str("pass"); s.Reason = j.Str("reason");
             s.WaitingFor = j.Str("waitingFor"); s.BackupDir = WorkMigration.Rebase(j.Str("backupDir")); s.InstallBackupDir = WorkMigration.Rebase(j.Str("installBackupDir")); s.Marker = WorkMigration.Rebase(j.Str("marker"));   // 0.6.12: recorded under the old work folder name
             s.InTagWrite = j.Bool("inTagWrite") == true; s.CancelRequested = j.Bool("cancelRequested") == true; s.CancelDeferred = j.Bool("cancelDeferred") == true;
             s.ExitCode = j.Int("exitCode"); s.ShellPid = j.Int("shellPid") ?? 0;

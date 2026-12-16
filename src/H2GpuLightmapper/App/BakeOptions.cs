@@ -87,6 +87,17 @@ namespace H2GpuLightmapper.App
         public const string StitchSeamsLabel = "Stitch lightmap seams (Experimental)";
         public const string StitchSeamsTip = "Removes the hard straight lines where two lightmap patches meet on a flat surface by evening out the texels along the seam. Not the original tool's output.";
         public const string StitchSeamsNote = "seam stitch on (EXPERIMENTAL: the texels next to lightmap seams are changed so both sides agree; not the original tool's output)";
+        /// <summary>1.7.2 Advanced settings "Also Write P8 Pallets?" / CLI --write-p8 (default OFF): every engine process of the bake (every Process step of the
+        /// plan, and the tool write-back fallback) gets H2LM_WRITE_P8=1 in its environment; the tag writer (lm_tagwriter, run by gpu_bake / gpu_ao stage /
+        /// the Draft writer, which inherit the variable) then writes the exact 8-bit palette (P8) copy of the lightmap. Off: nothing is added and the tag
+        /// writer writes a one-colour placeholder P8 (Sapien and MCC draw the truecolor lightmap and never read P8). An environment variable, not a gpu_bake
+        /// argument: the bake program is not rebuilt for it. Not remembered between launches (like every bake option).</summary>
+        public bool WriteP8;
+        public const string WriteP8Label = "Also Write P8 Pallets?";
+        public const string WriteP8EnvVar = "H2LM_WRITE_P8";
+        public const string WriteP8Note = "P8 palettes written (" + WriteP8Label + ": the exact 8-bit palette copy of the lightmap; adds up to about a minute on big maps)";
+        public const string WriteP8Tip = "Also writes the exact 8-bit palette (P8) copy of the lightmap. Sapien and MCC draw the truecolor lightmap and never read it (an original-Xbox leftover). "
+            + "Off: a one-colour placeholder is written instead, which saves up to a minute per bake.";
         /// <summary>Advanced settings "Scenery Multi Permutation Fix (Experimental Improvement)" / CLI --scenery-permutation-fix: every gpu_bake the plan builds
         /// gets -SceneryOwnPermutationOnly (scenery that draws more than one shape from one tag: only the shape the game draws casts shadows, ground hidden
         /// inside scenery is filled from its surroundings, a variant's own pieces get lit). Differs from the 2004 tool on purpose. Default off: the argv is then
@@ -472,6 +483,7 @@ namespace H2GpuLightmapper.App
                 if (Responsive) m += "   responsive on";
                 if (ExactVertexLighting) m += "   exact vertex lighting on";
                 if (StitchSeams) m += "   seam stitch on (experimental)";
+                if (WriteP8) m += "   P8 palettes written";
                 if (SceneryPermutationFix) m += "   scenery multi permutation fix on";
                 if (FillWideHoles) m += "   wide hole fill on";
                 if (RebakeHint) m += "   re-bake speedup on";
@@ -493,6 +505,7 @@ namespace H2GpuLightmapper.App
             if (Responsive) s += "   responsive on";
             if (ExactVertexLighting) s += "   exact vertex lighting on";
             if (StitchSeams && !IsSeamStitchOnly) s += "   seam stitch on (experimental)";
+            if (WriteP8) s += "   P8 palettes written";
             if (SceneryPermutationFix) s += "   scenery multi permutation fix on";
             if (FillWideHoles) s += "   wide hole fill on";
             if (RebakeHint) s += "   re-bake speedup on";

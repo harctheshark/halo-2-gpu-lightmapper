@@ -38,6 +38,7 @@ namespace H2GpuLightmapper.Tests
             yield return T("dry 0.6.8: Re-bake speedup (--rebake-hint): GPULM_SKY_HINT=1 on the gpu_bake step of a REUSE bake only, argv unchanged; a fresh capture gets nothing and a warning; off = no env", RebakeHintPlan);
             yield return T("dry: DF64 Compatibility mode: every plan states the precision (JSON + text); --assume-no-fp64 plans Compatibility mode on an engine with it and refuses on one without; --force-compat = GPULM_COMPAT=1 on exactly the GPU steps, argv unchanged, refused (dry too) on an engine without the mode", Df64Plan);
             yield return T("dry 0.6.12: direct light samples (--direct-samples K): GPULM_DIRECT_SAMPLE_MUL=K on the gpu_bake step of a CUSTOM bake only, argv unchanged; x1 and off = no env; refused without --quality custom and out of 1-64", DirectSamplesPlan);
+            yield return T("dry 1.7.2: Also Write P8 Pallets? (--write-p8): H2LM_WRITE_P8=1 on EVERY process step of every plan kind (lightmap Super, AO, Standard + AO + probes, Lightprobes, AO only, Seam stitch only), argv unchanged, the note + options.writeP8; default plans carry no H2LM_WRITE_P8 at all", WriteP8Plan);
             yield return T("dry: W2 run folder =<ts>_<label <= 20 chars> and the run's install backup is 'tagbak' (the worker's [4b] backup keeps its name)", RunFolderPlan);
             yield return T("dry: X2 live VRAM: a 4090 with <= 3 GiB held by others = today's argv; a game on top shrinks -MaxCallsPerPart with a plain note", LiveVramPlan);
             yield return T("dry: X1 light-probe preflight refuses a BSP past the GPU probe pass's limit (282+) before anything runs", ProbePreflight);
@@ -967,6 +968,63 @@ namespace H2GpuLightmapper.Tests
             foreach (var st in Steps(on).Where(s => s.Str("id") != "gpu-bake"))
                 Assert.True(st.Obj("envExtra") == null || st.Obj("envExtra").Str("GPULM_SKY_HINT") == null, st.Str("id") + ": no hint");
             Assert.True(on.Arr("notes").Cast<string>().Any(n => n.Contains("re-bake speedup on")), "the plan notes it");
+        }
+
+        /// <summary>1.7.2 "Also Write P8 Pallets?": an environment variable on every process step (the bake program is not rebuilt; its children inherit it).</summary>
+        private static void WriteP8Plan()
+        {
+            const string Var = "H2LM_WRITE_P8";
+            var r = C.NewRoot();
+            var kinds = new[]
+            {
+                new[] { "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap" },                                       // the default Super lightmap plan (install)
+                new[] { "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--no-install" },
+                new[] { "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--quality", "low", "--ao" },           // the AO stage
+                new[] { "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--dev-probes", "--ao" },           // Standard + AO + light probes
+                new[] { "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--dev-probes", "--mode", "probes" }, // Lightprobes only
+                new[] { "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "ao" },                                            // AO only
+                new[] { "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "stitch" },                                        // Seam stitch only
+            };
+            foreach (var extra in kinds)
+            {
+                string what = string.Join(" ", extra.Skip(4));
+                var off = Plan(r, extra);
+                var on = Plan(r, extra.Concat(new[] { "--write-p8" }).ToArray());
+                Assert.Eq(false, off.Obj("options").Bool("writeP8"), what + ": unticked options.writeP8 false");
+                Assert.Eq(true, on.Obj("options").Bool("writeP8"), what + ": ticked options.writeP8 true");
+                Assert.True(!Json.Write(off, false).Contains(Var), what + ": the default plan has no " + Var + " anywhere (env, params, notes)");
+                Assert.True(!off.Arr("notes").Cast<string>().Any(n => n.Contains("P8 palettes written")), what + ": unticked: no note");
+                Assert.True(on.Arr("notes").Cast<string>().Any(n => n.StartsWith("P8 palettes written (Also Write P8 Pallets?", StringComparison.Ordinal) && n.Contains(Var + "=1")), what + ": ticked: the plan notes it");
+                Assert.Seq(Ids(off), Ids(on), what + ": same steps");
+                int procs = 0;
+                var offSteps = Steps(off); var onSteps = Steps(on);
+                for (int i = 0; i < onSteps.Count; i++)
+                {
+                    var st = offSteps[i]; var so = onSteps[i];
+                    if (st.Arr("args") != null) Assert.Seq(Args(st).Select(NoStamp).ToList(), Args(so).Select(NoStamp).ToList(), what + " " + so.Str("id") + ": argv unchanged");
+                    var eo = st.Obj("envExtra"); var en = so.Obj("envExtra");
+                    if (so.Str("kind") == "process")
+                    {
+                        procs++;
+                        Assert.Eq("1", en.Str(Var), what + " " + so.Str("id") + ": " + Var + "=1 on the process step");
+                        Assert.Eq(eo.Count + 1, en.Count, what + " " + so.Str("id") + ": nothing else is added");
+                        foreach (var k in eo.Keys) Assert.Eq(eo.Str(k), en.Str(k), what + " " + so.Str("id") + ": " + k + " unchanged");
+                    }
+                    else Assert.True(en == null || en.Str(Var) == null, what + " " + so.Str("id") + ": a shell step never gets it");
+                }
+                Assert.True(procs > 0, what + ": the plan has process steps");
+            }
+            // the default Super install plan's tool write-back fallback (a step the session builds itself) is named in the plan as getting it too
+            var sup = Plan(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--write-p8");
+            Assert.Eq("super", sup.Obj("options").Str("quality"), "the default quality is Super");
+            Assert.Eq("1", Step(sup, "gpu-bake").Obj("envExtra").Str(Var), "Super: gpu-bake gets " + Var + "=1");
+            Assert.Eq(Var + "=1", Step(sup, "stage-or-tool-fallback").Obj("params").Str("fallbackWriteP8Env"), "the tool write-back fallback gets it too");
+            var supOff = Plan(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap");
+            Assert.Eq(0, Step(supOff, "gpu-bake").Obj("envExtra").Count, "default Super: gpu-bake env stays empty");
+            Assert.True(Step(supOff, "stage-or-tool-fallback").Obj("params").Str("fallbackWriteP8Env") == null, "default Super: the fallback gets nothing");
+            var ao = Plan(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--quality", "low", "--ao", "--write-p8");
+            foreach (var id in new[] { "gpu-bake", "ao-trace", "ao-apply", "ao-stage" })
+                Assert.Eq("1", Step(ao, id).Obj("envExtra").Str(Var), "AO plan: " + id + " gets " + Var + "=1");
         }
 
         private static void DirectSamplesPlan()

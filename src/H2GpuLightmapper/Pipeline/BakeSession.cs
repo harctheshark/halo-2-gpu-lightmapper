@@ -1412,6 +1412,7 @@ namespace H2GpuLightmapper.Pipeline
                 lock (Run.Status) { if (_capturelessRec != null) _capturelessRec.Add("used", false).Add("fallback", why); }
                 string clr = ClearFolder(s.CaptureOut, "the worker folder");
                 if (clr != null) throw new StepFailedException("the capture path cannot start: " + clr + ". Nothing was written to the tags.");
+                Run.SetPass("Second pass, the capture path (the bake from the tags was not used, see the log)");
                 Run.SetStep(StepId.Capture);
                 Run.Shell("---- step " + s.Index + " " + s.Id + " (capture path): " + s.CommandLine);
             }
@@ -1740,12 +1741,14 @@ namespace H2GpuLightmapper.Pipeline
             var fs = new PlanStep { Id = StepIds.GpuBakeFallback, UiStep = StepId.Install, Kind = PlanStepKind.Process, FileName = spec.FileName, Cwd = spec.Cwd };
             fs.Args.AddRange(spec.Args);
             BakePlanner.ApplyCompatEnv(_o, fs);      // --force-compat: the tool write-back fallback re-runs gpu_bake (a fresh capture), so it gets the variable too
+            BakePlanner.ApplyWriteP8(_o, fs);        // 1.7.2 "Also Write P8 Pallets?": its [4a] runs the tag writer again, so H2LM_WRITE_P8=1 too
             bool fresh =!skipCapture && captureFrom != null && captureFrom.CaptureWorker.HasValue;
             if (fresh) { fs.CaptureWorker = captureFrom.CaptureWorker; fs.CaptureOut = captureFrom.CaptureOut; fs.FreshCapture = true; }
             string marker = Path.Combine(plan.Out, StartupRecovery.MarkerName), bak = Path.Combine(plan.Out, "tag_backup_before_writeback");
             plan.Marker = marker;      // for the aftermath; status.json records it once the write-back starts (finding 4)
             _productionWriteBack = true;
             _productionWriteBackWhy = resultWhy ?? headline;
+            Run.SetPass("Baking again for the tool install (the direct tag writer refused it, see the log)");
             Run.SetStep(fresh ? StepId.Capture : StepId.Install);
             Run.Shell("---- " + headline + ": " + fs.CommandLine);
             if (fresh)
@@ -1756,6 +1759,7 @@ namespace H2GpuLightmapper.Pipeline
             var autoBefore = TempJanitor.AutoBackupNames(_work);
             if (plan.Install) StartupRecovery.WriteToolWbMarker(_work, plan.Worker.Value, _set, _backup == null ? null : _backup.Dir, Run.RunTag, DateTime.Now);
             var oc = RunWriteBackProcess(fs, marker, bak);
+            Run.SetPass(null);
             try { TempJanitor.RecordAutoBackupsSince(_work, autoBefore); } catch (Exception e) { Run.Shell("note: could not record the auto backups: " + e.Message); }
             if (InstallRan(oc)) { MarkInstalled(); SignalSapien(); KeepToolBackup(bak); }
             if (fresh && (oc.Ok || oc.Parser.PhasesSeen.Any(ph => ph != "1"))) WriteCaptureRecord(fs, false);

@@ -490,7 +490,31 @@ namespace H2GpuLightmapper.Pipeline
             }
             ApplyRebakeHint(o, p, pi.ReuseLightmap);        // 0.6.8 Advanced "Re-bake speedup" (off: nothing added)
             ApplyDirectSamples(o, p);                        // 0.6.12 Advanced "Extra direct light samples" + the Custom box (off / x1: nothing added)
+            ApplyWriteP8(o, p);                              // 1.7.2 Advanced "Also Write P8 Pallets?" (off: nothing added)
             return p;
+        }
+
+        /// <summary>1.7.2 "Also Write P8 Pallets?" (--write-p8, default off): H2LM_WRITE_P8=1 on EVERY Process step of the plan (whatever its kind: the
+        /// lightmap bake, the AO stage, AO only, Seam stitch only, the Draft writer, the light probes). The tag writer reads the variable wherever it runs
+        /// (gpu_bake, gpu_ao and the other driver scripts start it as a child and pass their environment on), so the step that writes the lightmap is
+        /// covered without naming it; the variable means nothing to the other steps. Off: nothing is set (the environment is exactly as before).</summary>
+        public static void ApplyWriteP8(BakeOptions o, BakePlan p)
+        {
+            if (!o.WriteP8) return;
+            int n = 0;
+            foreach (var s in p.Steps) if (ApplyWriteP8(o, s)) n++;
+            var fb = p.Find(StepIds.StageOrToolFallback);
+            if (fb != null) fb.Params.Add("fallbackWriteP8Env", BakeOptions.WriteP8EnvVar + "=1");     // the session's tool write-back fallback step gets it too
+            if (n > 0) p.Notes.Add(BakeOptions.WriteP8Note + ": every engine process gets " + BakeOptions.WriteP8EnvVar + "=1");
+        }
+
+        /// <summary>The same for one step (the session's own steps, e.g. the tool write-back fallback): H2LM_WRITE_P8=1 on a Process step when the option
+        /// is on. True when the variable was set.</summary>
+        public static bool ApplyWriteP8(BakeOptions o, PlanStep s)
+        {
+            if (o == null || !o.WriteP8 || s == null || s.Kind != PlanStepKind.Process) return false;
+            s.EnvExtra[BakeOptions.WriteP8EnvVar] = "1";
+            return true;
         }
 
         /// <summary>0.6.12 "Extra direct light samples" (the Advanced opt-in + Custom's "Direct light samples ×" box / --direct-samples N): GPULM_DIRECT_SAMPLE_MUL=N on

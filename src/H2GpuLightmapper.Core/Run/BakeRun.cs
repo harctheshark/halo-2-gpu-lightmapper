@@ -171,6 +171,13 @@ namespace H2GpuLightmapper.Core.Run
             SaveStatus();
         }
 
+        /// <summary>1.7.2: the second-pass label of the status line (null clears it); see RunStatus.Pass.</summary>
+        public void SetPass(string pass)
+        {
+            lock (_lock) Status.Pass = pass;
+            SaveStatus();
+        }
+
         public void SetStep(StepId step)
         {
             lock (_lock) Status.Step = step.ToString();

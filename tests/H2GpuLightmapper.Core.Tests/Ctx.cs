@@ -95,6 +95,8 @@ namespace H2GpuLightmapper.Core.Tests
                 // SF1 2026-10-20: the live H2EK's database has been extended by the scenery scanner (it is no longer the shipped
                 // 6814f29a); the tests need the SHIPPED bytes, which the payload staging keeps (read-only copy of that file)
                 string shipped = Path.Combine(Project, "build", "s19", "stage", "inst", "standalone", "h2v_scenery_bounds.db");
+                string bd = Environment.GetEnvironmentVariable("H2LM_BUILD_DIR");      // 1.7.0: the build under test carries the shipped file when build\s19 holds only the small records
+                if (!File.Exists(shipped) && !string.IsNullOrEmpty(bd)) shipped = Path.Combine(bd, "stage", "inst", "standalone", "h2v_scenery_bounds.db");
                 if (File.Exists(shipped) && SafeFs.Md5File(shipped).StartsWith("6814f29a", StringComparison.Ordinal))
                 {
                     File.Delete(FxBoundsDb);

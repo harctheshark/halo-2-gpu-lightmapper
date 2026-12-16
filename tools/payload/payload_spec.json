@@ -18,7 +18,7 @@
               "v041-fullgpu/fullgpu.exe", "v041-fullgpu/fullgpu_rt.exe",
               "v043-tagwriter/lm_tagwriter.py", "v043-tagwriter/lmw_atlas.py", "v043-tagwriter/lmw_charts.py",
               "v043-tagwriter/lmw_grid.py", "v043-tagwriter/lmw_install.py", "v043-tagwriter/lmw_scenery.py", "v043-tagwriter/lmw_usedset.py",
-              "v043-tagwriter/lmw_skeleton.py", "v043-tagwriter/lmw_validate.py", "v043-tagwriter/lmw_native.py",
+              "v043-tagwriter/lmw_skeleton.py", "v043-tagwriter/lmw_validate.py", "v043-tagwriter/lmw_native.py", "v043-tagwriter/lmw_pagepool.py",
               "v043-tagwriter/lmw_vertex.py", "v043-tagwriter/lmw_gate.py", "v043-tagwriter/lmw_stitch.py", "v043-tagwriter/lmw_defs.json", "v043-tagwriter/lmw_scen_defs.json",
               "v043-tagwriter/lmw_foliage_fitted.json", "v043-tagwriter/lmw_scnres_defs.json", "v043-tagwriter/bin/p8group.exe", "v043-tagwriter/bin/packfast.dll",
               "v043-tagwriter/dll/gpulm_estimator.dll"]},

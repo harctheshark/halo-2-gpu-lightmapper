@@ -8,7 +8,7 @@ Python or other runtime to install, and no PowerShell.
 > is not affiliated with or endorsed by them. See [Credits and thanks](#credits-and-thanks) and
 > [Transparency](#transparency-this-project-was-vibecoded).
 
-**Release status: release 1.7.1** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
+**Release status: release 1.7.2** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
 the unmodified tags of a Steam H2EK. It is not code-signed and has not been run on a clean Windows install. Read
 [Known issues](#known-issues-fix-in-progress) and [Limits](#limits) before you bake a big map. What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -260,6 +260,11 @@ Start the exe. The H2EK folder and the map are remembered between launches; the 
    - **Stitch lightmap seams (Experimental)** (1.5.0, off by default). The same seam stitch as the mode "Seam stitch only", run on the
      lightmap this bake writes (the ambient occlusion layer too). Shadows elsewhere keep their sharpness; with it off, the lightmap is
      exactly what it was. Not the original tool's output. Command line: `--stitch-seams`.
+   - **Also Write P8 Pallets?** (1.7.2, off by default). A bake writes two lightmap bitmaps: the truecolor one, which Sapien and MCC
+     draw, and `_lightmap_bitmaps`, an 8-bit palette copy that nothing in MCC, Sapien or `build-cache-file` reads (the game cannot even
+     make a texture from it, and it is never packed into a `.map`). Off, that copy is a placeholder with the same pages (every index 0,
+     one grey palette), which takes no time; the truecolor lightmap is the same either way. Tick it to write the exact palette copy
+     the original tool writes (byte for byte; it adds up to a minute on a high-resolution map). Command line: `--write-p8`.
    - **Scenery Multi Permutation Fix (Experimental Improvement).** A fallback for scenery that draws more than one shape from
      one tag, for example a rock whose shape changes when you move it, or a lifepod placed with a named variant like "crashed".
      Only the shape the game actually draws casts shadows, ground buried inside scenery is filled from its surroundings, and a
@@ -327,7 +332,7 @@ Example: a Super lightmap of cyclotron with AO, written to the tags after the us
 ```
 
 Add `--dry-run` to print every step without starting or writing anything, and `--no-install` to bake into the work folder
-only. The Advanced settings are `--responsive`, `--exact-vertex-lighting`, `--scenery-permutation-fix`, `--fill-wide-holes` and `--direct-samples K`
+only. The Advanced settings are `--responsive`, `--exact-vertex-lighting`, `--scenery-permutation-fix`, `--fill-wide-holes`, `--write-p8` and `--direct-samples K`
 (1 to 64, Custom quality only); `--force-compat`
 runs the Compatibility mode (DF64) kernels on a GPU that has FP64 (for testing). Exit codes: 0 ok, 2 refused before anything
 was written, 3 failed, 4 cancelled.

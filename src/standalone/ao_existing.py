@@ -17,7 +17,8 @@ How it works (details: docs\\unreleased_0.6.8\\AO_ONLY_DESIGN.md)
     scenery rows, whose D+I is all that is stored).
   * AO is applied to the PAGE PIXELS: pixel = encode(decode(pixel) * M). The texel -> pixel map comes from the lightmap's own vertex UVs (the existing layout is kept
     exactly: no chart is moved, mip levels do not change), so a pixel that stands for several texels takes the mean multiplier of the texels it covers.
-  * P8 is regenerated from the new truecolor pages with the tag writer's own palette grouping; render info / palette block are updated. UVs, per-vertex directions and
+  * P8 (1.7.2): a placeholder (one grey palette, every index 0) unless H2LM_WRITE_P8=1 (Advanced "Also Write P8 Pallets?"), which regenerates it from the new
+    truecolor pages with the tag writer's own palette grouping; render info / palette block are updated. UVs, per-vertex directions and
     the geometry buckets are the existing lightmap's (not recomputed).
 Refuses (plain words, nothing written): the lightmap is missing / unreadable, does not belong to this BSP (structure checksum, section counts), its page list is not what
 the capture's charts give, its pixels do not sit where the capture's charts say, or AO is already applied (the install record says so; --force overrides)."""
@@ -756,7 +757,8 @@ def stage(a):
         open(p8in, 'wb').write(buf)
         if os.path.exists(p8out):
             os.remove(p8out)
-        r = subprocess.run([p8exe, p8in, p8out, '-t', '4'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=FLAGS)
+        # 1.7.2: -t 0 = every logical processor
+        r = subprocess.run([p8exe, p8in, p8out, '-t', '0'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=FLAGS)
         if r.returncode != 0:
             raise RuntimeError('p8group failed (exit %d): %s' % (r.returncode, r.stderr.strip()[-300:]))
         o = open(p8out, 'rb').read()
@@ -777,8 +779,20 @@ def stage(a):
             os.remove(f)
         return pal, grp, out8
 
-    say('P8 grouping ...')
-    PAL, PGRP, p8 = group_p8(new_pages, 'new')
+    # 1.7.2: the exact P8 copy only with Advanced "Also Write P8 Pallets?" (H2LM_WRITE_P8=1); otherwise the tag writer's placeholder
+    # (Sapien and MCC draw the truecolor bitmap; the P8 file only has to exist with the truecolor page layout)
+    ev = os.environ.get('H2LM_WRITE_P8', '').strip()
+    if ev not in ('', '0', '1'):
+        raise Refused('H2LM_WRITE_P8 must be 1, 0 or unset (is %r)' % ev)
+    write_p8 = ev == '1'
+    if write_p8:
+        say('P8 grouping (exact palettes: Advanced "Also Write P8 Pallets?" is on) ...')
+        PAL, PGRP, p8 = group_p8(new_pages, 'new')
+    else:
+        say('P8: placeholder (Advanced "Also Write P8 Pallets?" is off): one palette of 0xFF808080, every page -> palette 0, every index 0')
+        PAL = np.full((1, 256), 0xFF808080, np.uint32)
+        PGRP = np.zeros(len(new_pages), np.int32)
+        p8 = [np.zeros(pxa.shape[:2], np.uint8) for pxa in new_pages]
     ng = len(PAL)
     if getattr(a, 'check_p8_baseline', False):
         # validation: does the tag writer's grouping, run on the UNCHANGED pages, give the installed P8 set back? (it does for a set the writer or the tool made)
@@ -818,7 +832,7 @@ def stage(a):
         f.write('This stage was produced by AO only (ambient occlusion added to the lightmap that was installed; an artistic option). It differs from a CPU-faithful '
                 'bake by design. Options: strength %s, exponent %s.\n' % (a.strength, a.exponent))
     treport = dict(writer='ao_existing', status='written', started=time.strftime('%Y-%m-%d %H:%M:%S'), outputs=rep_out, stats=dict(pages=dict(count=npages, cluster_pages=NCP, instance_pages=len(lm_inst)),
-                   palettes=dict(skeleton=LM.npal, written=ng)), warnings=[], gates={}, source_set=md5s)
+                   palettes=dict(skeleton=LM.npal, written=ng, mode='exact' if write_p8 else 'placeholder')), warnings=[], gates={}, source_set=md5s)
     json.dump(treport, open(os.path.join(stg, 'tagw_report.json'), 'w'), indent=1)
     # the same gate the full bake's AO stage passes
     vr = subprocess.run([sys.executable, os.path.join(M.tw, 'lmw_validate.py'), '--check-set', stg, '--bsp', sp['bsp'], '--json', os.path.join(out, 'tagw_validate.json')],

@@ -73,7 +73,7 @@ namespace H2GpuLightmapper.Tests
                 var a = new List<string> { "--payload-dir", dev ? guarded : C.PayloadDir, "--localappdata", C.Lad, "--alias-volume-root", C.Vol, "--rt-py", C.PyDir,
                                            "--h2ek", r.Root, "--scenario", @"scenarios\multi\triplicate\triplicate", "--bsp", "triplicate",
                                            "--dev-ui-snapshot", png, "--dev-ui-snapshot-delay-ms", "6000" };
-                if (dev) a.AddRange(new[] { "--dev-probes", "--dev-ui-preset", "custom,ao,advanced,lightmap,responsive,directsamples" });   // 0.6.12: + the direct-samples opt-in (its Custom box is then shown)
+                if (dev) a.AddRange(new[] { "--dev-probes", "--dev-ui-preset", "custom,ao,advanced,lightmap,responsive,directsamples,writep8" });   // 0.6.12: + the direct-samples opt-in (its Custom box is then shown); 1.7.2: + Also Write P8 Pallets?
                 var res = C.Run(a, 120000);
                 Assert.Eq(0, res.Exit, "the window exited cleanly: " + res);
                 Assert.True(!File.Exists(png + ".error.txt"), "snapshot error: " + (File.Exists(png + ".error.txt") ? File.ReadAllText(png + ".error.txt") : ""));
@@ -161,7 +161,23 @@ namespace H2GpuLightmapper.Tests
             Assert.Contains(tag("SceneryPermCheck"), "ToolTip=\"" + BakeOptions.SceneryPermutationFixTip + "\"", "tooltip, exactly (the XAML text = the constant the disabled tooltip is built from)");
             Assert.Contains(tag("SceneryPermCheck"), "ToolTipService.ShowOnDisabled=\"True\"", "the tooltip shows while greyed");
             Assert.Contains(tag("SceneryPermCheck"), "Checked=\"Option_Changed\"", "wired to the option refresh");
+            // 1.7.2 "Also Write P8 Pallets?" (the user's wording, spelling included): right after the seam stitch box, inside the Advanced settings group, off by default
+            Assert.Contains(tag("WriteP8Check"), "Content=\"Also Write P8 Pallets?\"", "Also Write P8 Pallets?: label, exactly");
+            Assert.Eq("Also Write P8 Pallets?", BakeOptions.WriteP8Label, "the label constant is the same text");
+            Assert.NotContains(tag("WriteP8Check"), "IsChecked", "Also Write P8 Pallets?: unchecked by default");
+            Assert.NotContains(tag("WriteP8Check"), "IsEnabled=\"False\"", "Also Write P8 Pallets?: enabled");
+            Assert.Contains(tag("WriteP8Check"), "Checked=\"Option_Changed\"", "wired to the option refresh");
+            Assert.Contains(tag("WriteP8Check"), "Unchecked=\"Option_Changed\"", "wired to the option refresh (untick)");
+            {
+                int advSet = x.IndexOf("x:Name=\"AdvancedSettings\"", StringComparison.Ordinal), stitch = x.IndexOf("x:Name=\"StitchSeamsCheck\"", StringComparison.Ordinal);
+                int p8 = x.IndexOf("x:Name=\"WriteP8Check\"", StringComparison.Ordinal);
+                Assert.True(advSet > x.IndexOf("x:Name=\"AdvancedExpander\"", StringComparison.Ordinal) && advSet < stitch && stitch < p8
+                            && p8 < x.IndexOf("</GroupBox>", advSet, StringComparison.Ordinal), "inside the Advanced settings group, after the seam stitch box");
+                Assert.True(x.IndexOf("<CheckBox ", stitch + 1, StringComparison.Ordinal) == x.LastIndexOf("<CheckBox ", p8, StringComparison.Ordinal), "the very next checkbox after the seam stitch box");
+            }
             string cs = File.ReadAllText(Path.Combine(C.Project, @"src\H2GpuLightmapper\MainWindow.xaml.cs"));
+            Assert.Contains(cs, "WriteP8Check.ToolTip = new ToolTip { Content = new TextBlock { Text = BakeOptions.WriteP8Tip", "the tooltip is the constant");
+            Assert.Contains(cs, "o.WriteP8 = WriteP8Check.IsChecked == true;", "the box reaches the bake options");
             Assert.Contains(cs, "SceneryPermCheck.IsEnabled = sceneryWhy == null;", "the box is greyed from the engine gate (AppHost.SceneryPermutationFixWhy)");
             Assert.Contains(cs, "BakeOptions.SceneryPermutationFixTip + \" \" + BakeOptions.SceneryPermutationFixNeedsEngine", "disabled tooltip = tooltip + ' Needs engine 0.6.4 or newer.'");
             Assert.Contains(cs, "SceneryPermCheck.IsChecked == true && SceneryPermCheck.IsEnabled", "a greyed box is never passed on");

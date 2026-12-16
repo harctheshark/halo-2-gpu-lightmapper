@@ -217,6 +217,8 @@
                                           ToolTip="You likely don't need this, this is just to shut Harcs brain up"/>
                                 <!-- 1.5: EXPERIMENTAL; gpu_bake -StitchSeams (the tag writer stitch-seams switch); the tooltip is set in code-behind (BakeOptions.StitchSeamsTip) -->
                                 <CheckBox x:Name="StitchSeamsCheck" Content="Stitch lightmap seams (Experimental)" Margin="0,4,0,0" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                <!-- 1.7.2: H2LM_WRITE_P8=1 on every engine process (the tag writer then writes the exact P8 copy; off = a one-colour placeholder); the tooltip is set in code-behind (BakeOptions.WriteP8Tip) -->
+                                <CheckBox x:Name="WriteP8Check" Content="Also Write P8 Pallets?" Margin="0,4,0,0" Checked="Option_Changed" Unchecked="Option_Changed"/>
                                 <!-- engine-gated: greyed (code-behind, UpdateOptionUi) unless the engine's bake program takes -SceneryOwnPermutationOnly; the tooltip then ends "Needs engine 0.6.4 or newer." -->
                                 <CheckBox x:Name="SceneryPermCheck" Content="Scenery Multi Permutation Fix (Experimental Improvement)" Margin="0,4,0,0" Checked="Option_Changed" Unchecked="Option_Changed"
                                           ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="30000"
