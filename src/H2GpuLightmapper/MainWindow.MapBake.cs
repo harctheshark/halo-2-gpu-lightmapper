@@ -48,7 +48,8 @@ namespace H2GpuLightmapper
             if (!IsInitialized || SrcMap == null || MapPanel == null) return;
             bool map = IsMapSource;
             MapPanel.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
-            ScenarioLabel.Visibility = ScenarioCombo.Visibility = map ? Visibility.Collapsed : Visibility.Visible;
+            ScenarioLabel.Visibility = ScenarioCombo.Visibility = ScenarioBrowseBtn.Visibility = map ? Visibility.Collapsed : Visibility.Visible;
+            ShowBackupWarning();
             if (map)
             {
                 _suppress = true; BspCombo.ItemsSource = null; _suppress = false;

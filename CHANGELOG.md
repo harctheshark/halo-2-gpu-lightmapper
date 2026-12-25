@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.3 (2026-12-24)
+
+Exe SHA-256 `25fea579f1aebc571eb1505b68ae9c10feba05f29caa2e5c256c5559ae36ab2e` (28,242,432 bytes).
+
+- **New: browse for the scenario.** A **Browse...** button beside the scenario box opens a window like Windows Explorer. It starts at your H2EK folder and shows only the folders that have scenarios in them, with how many. Type or paste a folder or a scenario into the address bar at the top (a whole path, one that starts at `tags`, or one that starts inside it; it suggests folders as you type), search the current folder and everything below it, and go back, forward and up as in Explorer. The full path of the selected scenario is written out before you open it. The scenario box works as before; this is a second way to pick.
+- **Backup copies are easy to spot.** A scenario typed by its name alone can be the copy in a backup folder, and it was easy to miss. However you pick it, the main window now says when the scenario looks like a backup copy (the word "backup" in its path, or a name that ends in `$`) and names the map itself when there is exactly one with that name; the question before a bake says it too. In the browse window backups are hidden until you untick **Hide backups**. A backup copy can still be baked.
+- **Checks.** Only the window changed: the engine files are 1.7.2's, file for file, and the plans of 17 option sets (Super, Low, Custom, AO, AO only, light probes, Exact Vertex Lighting, seam stitch, wide hole fill, the capture path, reuse, install, Scenery Multi Permutation Fix) are identical to 1.7.2's. For that reason no new bake was run for this release. The browse window and the backup warnings passed 41 checks of their own, on a real H2EK (only read) and on a small test one. The test suite passed (core 119, shell 154, S1.9 12, DLL slots 31, mapbake / AO / wording / personal-path / public-snapshot checks; the UI tests ran on this exe too, 3/3). Three sandbox extraction tests (T0/T1) failed on leftovers of earlier runs on the test PC (folder links and a regenerated build file), not on the code: two of them failed the same way for 1.7.2, and the third fails for 1.7.2 as well when it is run again now.
+- **First start.** 1.7.3 unpacks its own engine folder (`GPU Work\_runtime\1.7.3-af6c929c`) once, about 175 MB per H2EK; the 1.7.2 folder next to it can be deleted.
+
 ## 1.7.2 (2026-12-16)
 
 Exe SHA-256 `a0906cca4c91b8cbef9f4016ab08f2a6cec58bdba2d71c7a89995fbfdb7e78e2` (28,193,792 bytes).

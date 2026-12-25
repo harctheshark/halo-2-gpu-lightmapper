@@ -69,16 +69,23 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <TextBlock x:Name="ScenarioLabel" Style="{StaticResource FieldLabel}" Text="Scenario"/>
-                        <ComboBox x:Name="ScenarioCombo" Grid.Column="1" IsEditable="True" IsTextSearchEnabled="False" StaysOpenOnEdit="True" MaxDropDownHeight="320"
-                                  SelectionChanged="ScenarioCombo_SelectionChanged" ToolTip="Type to filter, e.g. cyclotron"/>
-                        <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="BSP" Margin="0,5,8,0"/>
-                        <ComboBox x:Name="BspCombo" Grid.Row="1" Grid.Column="1" Margin="0,5,0,0" SelectionChanged="BspCombo_SelectionChanged"/>
-                        <CheckBox x:Name="AllBspsCheck" Grid.Row="2" Grid.Column="1" Margin="0,5,0,0" Content="Bake all BSPs of this scenario"
+                        <DockPanel Grid.Column="1">
+                            <Button x:Name="ScenarioBrowseBtn" DockPanel.Dock="Right" Content="Browse…" Margin="6,0,0,0" Click="ScenarioBrowse_Click"
+                                    ToolTip="Look through the H2EK's folders for the scenario (only folders with scenarios are shown)"/>
+                            <ComboBox x:Name="ScenarioCombo" IsEditable="True" IsTextSearchEnabled="False" StaysOpenOnEdit="True" MaxDropDownHeight="320"
+                                      SelectionChanged="ScenarioCombo_SelectionChanged" ToolTip="Type to filter, e.g. cyclotron"/>
+                        </DockPanel>
+                        <!-- a scenario typed by name can be the copy in a backup folder -->
+                        <TextBlock x:Name="ScenarioWarn" Grid.Row="1" Grid.Column="1" Margin="0,4,0,0" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{StaticResource Warn}"/>
+                        <TextBlock Grid.Row="2" Style="{StaticResource FieldLabel}" Text="BSP" Margin="0,5,8,0"/>
+                        <ComboBox x:Name="BspCombo" Grid.Row="2" Grid.Column="1" Margin="0,5,0,0" SelectionChanged="BspCombo_SelectionChanged"/>
+                        <CheckBox x:Name="AllBspsCheck" Grid.Row="3" Grid.Column="1" Margin="0,5,0,0" Content="Bake all BSPs of this scenario"
                                   Checked="AllBsps_Changed" Unchecked="AllBsps_Changed"
                                   ToolTip="Bake every BSP in the list above in turn, with the same options. Each BSP is backed up and installed on its own. A BSP that is refused or fails is skipped and the rest still bake; Cancel stops the whole run. The run does not stop to ask: a BSP whose tags changed since its capture gets a new capture, and in AO only a BSP that already has AO is skipped. Only install / restore problems still ask."/>
-                        <TextBlock x:Name="MapInfo" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,5,0,0" Style="{StaticResource Dim}" Text=""/>
+                        <TextBlock x:Name="MapInfo" Grid.Row="4" Grid.ColumnSpan="2" Margin="0,5,0,0" Style="{StaticResource Dim}" Text=""/>
                     </Grid>
                     <!-- the .map source (shown when ".map file" is ticked): file, output, per-sky cube map dropdowns (built in code: MainWindow.MapBake.cs) -->
                     <StackPanel x:Name="MapPanel" Visibility="Collapsed" Margin="0,6,0,0">

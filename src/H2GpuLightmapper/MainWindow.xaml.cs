@@ -548,9 +548,40 @@ namespace H2GpuLightmapper
             if (ScenarioCombo.IsKeyboardFocusWithin && !ScenarioCombo.IsDropDownOpen && _scenarioFilter.Length > 0) ScenarioCombo.IsDropDownOpen = true;
         }
 
+        /// <summary>The second way to pick a scenario: an Explorer-like window that opens at the H2EK.</summary>
+        private void ScenarioBrowse_Click(object sender, RoutedEventArgs e)
+        {
+            string root = _root;
+            if (root == null) { MessageBox.Show(this, "Pick the H2EK folder first.", "H2 GPU Lightmapper", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            var w = new ScenarioBrowser(root, _scenarios, () => MapQuery.Scenarios(root)) { Owner = this };
+            if (w.ShowDialog() != true || _root != root) return;
+            PickScenario(w.Picked, w.Found);
+        }
+
+        private void PickScenario(string rel, List<string> found)
+        {
+            // the box filters its list by what is typed in it: show everything again first, and take over maps saved since the list was made
+            _suppress = true;
+            if (found != null && !_scenarios.Contains(rel)) { _scenarios.Clear(); _scenarios.AddRange(found); }
+            _scenarioFilter = ""; _scenarioView.Refresh();
+            _suppress = false;
+            ScenarioCombo.IsDropDownOpen = false;
+            ScenarioCombo.SelectedItem = rel;
+            ScenarioCombo.Text = rel;
+        }
+
+        private void ShowBackupWarning()
+        {
+            if (ScenarioWarn == null) return;
+            string note = IsMapSource ? null : ScenarioTree.BackupNote(CurScenario, _scenarios);
+            ScenarioWarn.Text = note ?? "";
+            ScenarioWarn.Visibility = note == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private void ScenarioCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             var s = ScenarioCombo.SelectedItem as string;
+            ShowBackupWarning();
             if (s == null || _root == null) return;
             _scenarioFilter = "";
             // first the BSPs beside the scenario (instant, from the folder); the map query then adds the ones the scenario references from other folders (0.6.4)
@@ -1066,10 +1097,17 @@ namespace H2GpuLightmapper
                 return;
             }
             if (AllBspsOn) { StartAllBsps(o); return; }
-            if (!o.StageOnly && _g.Snapshot == null && MessageBox.Show(this, "Bake " + o.ScenarioRel + " / " + o.Bsp + "?\n\nIn the H2EK folder:\n" + o.Root + "\n\n" + o.Summary() + "\n\nThe current lightmap is backed up first; Restore previous lightmap puts it back.",
-                                                 "H2 GPU Lightmapper", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            if (!o.StageOnly && _g.Snapshot == null && MessageBox.Show(this, BackupLine(o.ScenarioRel) + "Bake " + o.ScenarioRel + " / " + o.Bsp + "?\n\nIn the H2EK folder:\n" + o.Root + "\n\n" + o.Summary() + "\n\nThe current lightmap is backed up first; Restore previous lightmap puts it back.",
+                                                 "H2 GPU Lightmapper", MessageBoxButton.OKCancel, BackupLine(o.ScenarioRel).Length > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.OK) return;
             SaveBakeSettings(o);
             StartScenarioBake(o);
+        }
+
+        /// <summary>The first lines of the question before a bake when the scenario is a backup copy, else "".</summary>
+        private string BackupLine(string scenario)
+        {
+            string note = ScenarioTree.BackupNote(scenario, _scenarios);
+            return note == null ? "" : note + "\n\n";
         }
 
         private void SaveBakeSettings(BakeOptions o)
@@ -1338,7 +1376,7 @@ namespace H2GpuLightmapper
             string names = string.Join("\n", list.Select((b, i) => "  " + (i + 1) + ".  " + b.Label));
             string notes = _bspNotes.Count > 0 ? "\n\nNot in the list (cannot be baked):\n" + string.Join("\n", _bspNotes) : "";
             bool reuse = o.ReuseCapture || (ReuseCheck.IsChecked == true && o.Mode != BakeMode.SeamStitch);
-            if (!o.StageOnly && _g.Snapshot == null && MessageBox.Show(this, "Bake all " + list.Count + " BSPs of " + o.ScenarioRel + ", one after another?\n\n" + names + notes
+            if (!o.StageOnly && _g.Snapshot == null && MessageBox.Show(this, BackupLine(o.ScenarioRel) + "Bake all " + list.Count + " BSPs of " + o.ScenarioRel + ", one after another?\n\n" + names + notes
                     + "\n\nIn the H2EK folder:\n" + o.Root + "\n\n" + o.Summary()
                     + (reuse ? "\n\nReuse existing capture: used for each BSP whose capture is still valid and whose tags have not changed since; the others make a new capture." : "")
                     + (o.Mode == BakeMode.AoOnly ? "\n\nAO only: a BSP whose lightmap already has AO is skipped (AO is never added twice)." : "")
