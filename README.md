@@ -8,7 +8,7 @@ Python or other runtime to install, and no PowerShell.
 > is not affiliated with or endorsed by them. See [Credits and thanks](#credits-and-thanks) and
 > [Transparency](#transparency-this-project-was-vibecoded).
 
-**Release status: release 1.7.4** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
+**Release status: release 1.7.5** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
 the unmodified tags of a Steam H2EK. It is not code-signed and has not been run on a clean Windows install. Read
 [Known issues](#known-issues-fix-in-progress) and [Limits](#limits) before you bake a big map. What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -413,16 +413,14 @@ These are open problems in this build.
 4. **Light probes: up to 1,024 points per BSP** (Halo 2's limit), baked in batches of 281. No real BSP with more than 281 points
    has been baked end to end yet; a BSP with more than 1,024 is refused up front (use Lightmap Only).
 5. **Drive-root H2EK folders** (for example `D:\`) are accepted but no real bake has been run from one yet.
-6. **Light probes fail on a map whose sky cube is black.** The probe step stops because the capture has no sky picture. Use
-   **Lightmap Only** on such a map (its probes are then reset, as the original tool's lightmap step does).
-7. **Corner texels (fixed in 0.6.6).** A lightmap UV can land exactly on a chart-corner texel the GPU bake left uncovered (seen on
+6. **Corner texels (fixed in 0.6.6).** A lightmap UV can land exactly on a chart-corner texel the GPU bake left uncovered (seen on
    triplicate). 0.6.6 fills such texels from their covered neighbours and logs a warning instead of refusing the bake.
-8. **0.6.4 and 0.6.5: a refused stage could still be accepted.** In those versions a Lightmap Only bake could end DONE, and an install
+7. **0.6.4 and 0.6.5: a refused stage could still be accepted.** In those versions a Lightmap Only bake could end DONE, and an install
    without light probes could install a lightmap, even when the final check had refused it. 0.6.6 fixes this; update if you use those modes.
-9. **Ray tracing was run only on an RTX 4090.** The fall-back to the normal tracer on GPUs without RT cores is proven by forcing it on
+8. **Ray tracing was run only on an RTX 4090.** The fall-back to the normal tracer on GPUs without RT cores is proven by forcing it on
    that card, not on a real GeForce 10 series or AMD card. There is no setting to turn RT off. The giant-chart split and the AO trace split
    were checked with forced splits, not on a map that really needs them.
-10. **Windows Security** may flag an engine file; see [Windows Security (Defender)](#windows-security-defender).
+9. **Windows Security** may flag an engine file; see [Windows Security (Defender)](#windows-security-defender).
 
 Maps with several cubemap skies (for example 07a_highcharity high_0) are accepted since 0.6.5; that bake was not compared with a CPU bake.
 Light probes on such a map stopped with an error before 1.4.0; they bake now, and their colours have not been compared with a CPU bake either.

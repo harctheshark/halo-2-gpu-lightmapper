@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.5 (2026-12-26)
+
+Exe SHA-256 `624a0527637b676b0da63d2d1ce8eea816405679b8759326911f64d45fa1b96b` (28,303,872 bytes).
+
+A speed and bug-fix release. Lightmaps are the same as 1.7.4's.
+
+- **Maps with a lot of scenery prepare faster.** The step that checks which scenery points are usable is about 8 times faster, with the same result byte for byte. On a large campaign level (`08a_deltacliffs`, first BSP, Super, test PC) that step went from 41 to 6 seconds, the graphics card started 19 seconds into the bake instead of 57, and the whole bake took about 40 seconds less.
+- **Light probes work on maps with a black sky** (for example `waterworks`). Before, the probe step stopped with an error; now the sky simply adds no light there, as in the original tool.
+- **Checks.** The engine files that differ from 1.7.4 are only the ones behind the two changes above. Real bakes on this exe passed: Super and Custom quality give 1.7.4's lightmap files byte for byte, as do an ambient occlusion bake and a light probe bake; Draft Super on four maps gives lightmap pictures that match 1.7.4's as closely as two 1.7.4 runs match each other; the large campaign level gives the same usable-scenery data and the same lightmap; `waterworks` with light probes now completes; the plans of 17 option sets are 1.7.4's. The test suite passed (core 119, shell 154, S1.9 12, DLL slots 31, mapbake / AO / wording / personal-path / public-snapshot checks, UI 3/3). Three sandbox extraction tests (T0/T1) failed on leftovers of earlier runs on the test PC, not on the code, as for 1.7.4.
+- **First start.** 1.7.5 unpacks its own engine folder (`GPU Work\_runtime\1.7.5-b49ac8c4`) once, about 175 MB per H2EK; the 1.7.4 folder next to it can be deleted.
+
 ## 1.7.4 (2026-12-26)
 
 Exe SHA-256 `85039345050a680c8dea622da9d82a948fcf67e9fd29b60317e0e55887f0f40b` (28,296,704 bytes).
