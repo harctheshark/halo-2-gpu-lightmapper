@@ -146,10 +146,10 @@ namespace H2GpuLightmapper.Tests
             Assert.NotContains(tag("ResponsiveCheck"), "IsEnabled=\"False\"", "Keep PC responsive: enabled");
             Assert.Contains(tag("ResponsiveCheck"), "Content=\"Keep PC responsive - Slower Bakes!\"", "label");
             Assert.Contains(tag("ResponsiveCheck"), "ToolTip=\"" + BakeOptions.ResponsiveTip + "\"", "tooltip");
-            Assert.NotContains(tag("ExactVertexCheck"), "IsChecked", "2004 Exact Vertex Lighting?: unchecked");
+            Assert.Contains(tag("ExactVertexCheck"), "IsChecked=\"True\"", "2004 Exact Vertex Lighting?: checked (1.7.4)");
             Assert.NotContains(tag("ExactVertexCheck"), "IsEnabled=\"False\"", "2004 Exact Vertex Lighting?: enabled (0.6.3)");
             Assert.Contains(tag("ExactVertexCheck"), "Content=\"2004 Exact Vertex Lighting?\"", "label");
-            Assert.Contains(tag("ExactVertexCheck"), "ToolTip=\"You likely don't need this, this is just to shut Harcs brain up\"", "tooltip, exactly");
+            Assert.Contains(tag("ExactVertexCheck"), "ToolTip=\"On by default (1.7.4): vertex-lit objects get the 2004 tool's per-vertex visibility test, so they match the original tool more closely. Adds a few seconds to the tag writer. Not used by Draft Super.\"", "tooltip, exactly");
             Assert.NotContains(tag("ExactVertexCheck"), "later build", "no '(coming in a later build)' suffix any more");
             Assert.Contains(tag("ExactVertexCheck"), "Checked=\"Option_Changed\"", "wired to the option refresh");
             // Scenery Multi Permutation Fix (Experimental Improvement): below the other two, unchecked, engine-gated (greyed + tooltip suffix by code)

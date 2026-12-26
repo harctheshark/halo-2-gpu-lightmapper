@@ -80,7 +80,7 @@ namespace H2GpuLightmapper.Cli
   (Super is the exact tier). Needs a DirectX 12 GPU with ray tracing tier 1.1 (RTX 20-series / RX 6000 or newer); without one it is refused before anything
   is written. Lightmap only: AO, light probes, --mode ao|stitch|probes, a .map bake, --capture-path, --reuse-capture, --exact-vertex-lighting,
   --scenery-permutation-fix, --fill-wide-holes, --rebake-hint and the Custom settings are refused with one line each; it never falls back to another path.
-  Defaults (reset every launch): --quality super, --mode standard, AO off (strength 1.0, exponent 0.5), a new capture, install.
+  Defaults (reset every launch): --quality super, --mode standard, AO off (strength 1.0, exponent 0.5), exact vertex lighting on, a new capture, install.
   AO and light probes need the direct tag writer's stage; when a map falls back to the tool writer the bake stops (exit 3),
   or with --ao-fallback install (AO) / --probes-fallback install (light probes: they are RESET to zero, like tool lightmaps)
   the lightmap is installed WITHOUT them (the production write-back on the same capture); each dropped layer needs its flag.
@@ -108,8 +108,8 @@ namespace H2GpuLightmapper.Cli
   argv is exactly what it was before the option existed. The AO trace and the light probe bake run through driver scripts; they get
   GPULM_RESPONSIVE=1 in their environment.
   --exact-vertex-lighting = the window's Advanced settings ""2004 Exact Vertex Lighting?"": every gpu_bake of the bake gets -ExactVertexLighting
-  (the tag writer re-runs the CPU's 7-probe per-vertex visibility gate, so the vertex-lit records match the 2004 tool more closely; the tag writer takes
-  about 2 minutes longer on cyclotron; the lightmap bitmaps are unchanged). Off = the argv is exactly what it was before the option existed.
+  (the tag writer re-runs the CPU's 7-probe per-vertex visibility gate, so the vertex-lit records match the 2004 tool more closely; ON BY DEFAULT since 1.7.4 (not for Draft);
+  it adds a few seconds to the tag writer; the lightmap bitmaps are unchanged). --no-exact-vertex-lighting turns it off.
   --stitch-seams = the window's Advanced settings ""Stitch lightmap seams (Experimental)"": every gpu_bake of the bake gets -StitchSeams and the AO
   layer's stage gets --stitch-seams: the tag writer changes the texels next to lightmap seams so both sides agree, which removes the hard straight lines
   a coarse lightmap shows where two lightmap patches meet on a flat surface (shadows elsewhere keep their sharpness). Not the original tool's output.
@@ -267,7 +267,8 @@ namespace H2GpuLightmapper.Cli
             o.ProbeOwnCapture = a.Has("--probe-own-capture");      // 1.4.0 dev opt-out: the probe worker makes its own capture (the flow before 1.4.0)
             o.Fixes = !a.Has("--dev-no-fixes");
             o.Responsive = a.Has("--responsive");
-            o.ExactVertexLighting = a.Has("--exact-vertex-lighting");
+            o.ExactVertexLighting = a.Has("--exact-vertex-lighting") || (!a.Has("--no-exact-vertex-lighting") && o.Quality != Quality.Draft);     // 1.7.4: on by default (not for Draft)
+            if (a.Has("--exact-vertex-lighting") && a.Has("--no-exact-vertex-lighting")) a.Errors.Add("--exact-vertex-lighting and --no-exact-vertex-lighting cannot both be given");
             o.SceneryPermutationFix = a.Has("--scenery-permutation-fix");
             o.StitchSeams = a.Has("--stitch-seams");             // 1.5: -StitchSeams on the lightmap bakes (Advanced "Stitch lightmap seams (Experimental)")
             o.WriteP8 = a.Has("--write-p8");                     // 1.7.2: H2LM_WRITE_P8=1 on every engine process (Advanced "Also Write P8 Pallets?")
@@ -290,7 +291,7 @@ namespace H2GpuLightmapper.Cli
             var a = ParseFor(args, start + 1,
                 new[] { "--h2ek", "--scenario", "--bsp", "--map", "--map-out", "--vista-out", "--quality", "--photons", "--rays", "--direct-samples", "--mode", "--ao-strength", "--ao-exponent", "--ao-fallback", "--probes-fallback",
                         "--worker", "--probe-worker", "--dev-max-calls", "--probe-points", "--assume-vram-mb", "--assume-other-vram-mb", "--lock-wait-min", "--lock-poll-s", "--cancel-file", "--install-retries", "--install-retry-wait-s", "--dev-simulate-quarantine" },
-                new[] { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--write-p8", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" },
+                new[] { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--no-exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--write-p8", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" },
                 new[] { "--sky-cubemap" });
             var o = BakeOptionsFrom(a);
             var so = new SessionOptions

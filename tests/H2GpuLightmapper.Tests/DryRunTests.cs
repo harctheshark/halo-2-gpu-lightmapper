@@ -114,13 +114,15 @@ namespace H2GpuLightmapper.Tests
                                           new[] { "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--quality", "low", "--ao" },
                                           new[] { "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--dev-probes", "--ao" } })
             {
-                var off = Plan(r, extra); var on = Plan(r, extra.Concat(new[] { "--exact-vertex-lighting" }).ToArray());
+                var off = Plan(r, extra.Concat(new[] { "--no-exact-vertex-lighting" }).ToArray()); var on = Plan(r, extra.Concat(new[] { "--exact-vertex-lighting" }).ToArray());
+                var plain = C.Base("bake"); plain.AddRange(new[] { "--h2ek", r.Root, "--dry-run", "--json" }); plain.AddRange(extra);
+                Assert.Eq(true, C.Run(plain, 120000).Json().Obj("options").Bool("exactVertexLighting"), "1.7.4: on by default");
                 Assert.Eq(false, off.Obj("options").Bool("exactVertexLighting"), "unticked: options.exactVertexLighting false");
                 Assert.Eq(true, on.Obj("options").Bool("exactVertexLighting"), "ticked: options.exactVertexLighting true");
                 Assert.Seq(Ids(off), Ids(on), "same steps");
                 Assert.True(!Json.Write(off, false).Contains("-ExactVertexLighting"), "unticked plan: no -ExactVertexLighting anywhere (argv, params, env)");
                 Assert.True(!off.Arr("notes").Cast<string>().Any(n => n.Contains("exact vertex lighting")), "unticked: no note");
-                Assert.True(on.Arr("notes").Cast<string>().Any(n => n.StartsWith("exact vertex lighting on (slower tag writer)", StringComparison.Ordinal)), "ticked: the plan says 'exact vertex lighting on (slower tag writer)'");
+                Assert.True(on.Arr("notes").Cast<string>().Any(n => n.StartsWith("exact vertex lighting on", StringComparison.Ordinal)), "ticked: the plan says 'exact vertex lighting on'");
                 int gb = 0;
                 foreach (var st in Steps(off))
                 {
@@ -157,7 +159,7 @@ namespace H2GpuLightmapper.Tests
             Assert.Seq(new[] { "-BufCapMB", "1536", "-ExactVertexLighting" }, a6.Skip(a6.Count - 3).ToList(), "VRAM sizing then -ExactVertexLighting");
         }
 
-        private static JObj offFullEvl(TestRoot r) { return Plan(r, "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--dev-probes", "--ao", "--responsive"); }
+        private static JObj offFullEvl(TestRoot r) { return Plan(r, "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--dev-probes", "--ao", "--responsive", "--no-exact-vertex-lighting"); }
 
         // ------------------------------------------------------------------ Scenery Multi Permutation Fix (Experimental Improvement)
 
@@ -806,7 +808,7 @@ namespace H2GpuLightmapper.Tests
             // a payload WITH engine_custom offers Custom with no switch at all; the plan runs engine_custom and records guarded=true
             string withGuard = C.BuildPayload(C.Sb.Dir("payload_guarded"), customEngine: true);
             var gl = C.Base("bake"); gl[gl.IndexOf("--payload-dir") + 1] = withGuard;
-            gl.AddRange(new[] { "--h2ek", r.Root, "--dry-run", "--json", "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--quality", "custom" });
+            gl.AddRange(new[] { "--h2ek", r.Root, "--dry-run", "--json", "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--quality", "custom", "--no-exact-vertex-lighting" });
             var gres = C.Run(gl, 120000);
             Assert.Eq(0, gres.Exit, "Custom needs no dev switch when the payload carries engine_custom: " + gres);
             var gp = gres.Json();

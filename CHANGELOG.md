@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.7.4 (2026-12-26)
+
+Exe SHA-256 `85039345050a680c8dea622da9d82a948fcf67e9fd29b60317e0e55887f0f40b` (28,296,704 bytes).
+
+An accuracy release: each change below was matched against the original tool. Your bakes will not be byte-identical to 1.7.3's.
+
+- **2004 Exact Vertex Lighting is now on by default, and fast.** Objects lit per vertex now get the original tool's per-vertex visibility test without you ticking anything. On a test map their colour difference from the original tool fell by about half, to the level two runs of the original tool differ from each other. The test now runs on all processor cores: the tag writer that took 61 to 147 seconds with it takes 9 to 11 seconds on the same maps. Untick the box (command line: `--no-exact-vertex-lighting`) for the old behaviour. Draft Super does not use it.
+- **Bump-map light directions are closer.** The direction light comes from (what drives bump mapping on per-vertex lit geometry) is now combined only across edges that are really shared, as the original tool does, instead of across any vertices that happen to sit in the same spot. The lightmap pictures do not change from this. It applies to AO bakes too.
+- **Light probes:**
+  - Lighting points that use a procedural override, or that are flagged to be left alone, are no longer overwritten.
+  - Point and spot lights close to a probe now add the near-light term they were missing; where that applied, the probe was noticeably off.
+  - A sky's sun is now added only for that sky. This affects maps with several skies.
+- **Surfaces the lightmapper should ignore** are now picked the way the original tool picks them (by how the shader is built, not by two template names). This mostly affects custom shaders.
+- **Small fixes to the lighting itself:** the visibility test for per-vertex lit points matches the original tool's, and light can now pass a see-through hole in a thin double-layered pane as it does there. These change lightmap pixels very slightly.
+- **P8 pallets** (only with **Also Write P8 Pallets?**): unlit surfaces and the scenario's "smooth palettes with neighbours" setting now give the original tool's palettes.
+- **Checks.** The engine files that differ from 1.7.3 are only the ones behind the changes above. Real bakes on this exe passed: Super on a campaign map (lightmap pictures identical to 1.7.3's there), Draft Super on four maps, an ambient occlusion bake and a light probe bake; the plans of 17 option sets are 1.7.3's except for exact vertex lighting now being on. The test suite passed (core 119, shell 154, S1.9 12, DLL slots 31, mapbake / AO / wording / personal-path / public-snapshot checks, UI 3/3). Three sandbox extraction tests (T0/T1) failed on leftovers of earlier runs on the test PC, not on the code, as for 1.7.3.
+- **First start.** 1.7.4 unpacks its own engine folder (`GPU Work\_runtime\1.7.4-ad6a74a3`) once, about 175 MB per H2EK; the 1.7.3 folder next to it can be deleted.
+
 ## 1.7.3 (2026-12-24)
 
 Exe SHA-256 `25fea579f1aebc571eb1505b68ae9c10feba05f29caa2e5c256c5559ae36ab2e` (28,242,432 bytes).

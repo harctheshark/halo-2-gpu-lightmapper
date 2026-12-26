@@ -392,12 +392,19 @@ namespace H2GpuLightmapper.Tests
             return l;
         }
 
+        /// <summary>1.7.4: exact vertex lighting is on by default. These helpers pin the argv without it, unless the test asks for the option.</summary>
+        private static void PinVertexOff(List<string> l)
+        {
+            if (!l.Contains("--exact-vertex-lighting") && !l.Contains("--no-exact-vertex-lighting")) l.Add("--no-exact-vertex-lighting");
+        }
+
         /// <summary>A bake on a sandbox root (dev: no preflight / gpucheck there: the sandbox has no real tool_fast).</summary>
         public CliResult Bake(TestRoot r, params string[] extra)
         {
             var l = Base("bake");
             l.AddRange(new[] { "--h2ek", r.Root, "--dev-skip-preflight", "--dev-skip-gpucheck", "--lock-wait-min", "1", "--lock-poll-s", "0.5" });
             l.AddRange(extra);
+            PinVertexOff(l);
             return Run(l);
         }
 
@@ -406,6 +413,7 @@ namespace H2GpuLightmapper.Tests
             var l = Base("bake");
             l.AddRange(new[] { "--h2ek", r.Root, "--dry-run", "--json" });
             l.AddRange(extra);
+            PinVertexOff(l);
             return Run(l, 120000);
         }
 

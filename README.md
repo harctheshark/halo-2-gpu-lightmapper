@@ -8,7 +8,7 @@ Python or other runtime to install, and no PowerShell.
 > is not affiliated with or endorsed by them. See [Credits and thanks](#credits-and-thanks) and
 > [Transparency](#transparency-this-project-was-vibecoded).
 
-**Release status: release 1.7.3** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
+**Release status: release 1.7.4** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
 the unmodified tags of a Steam H2EK. It is not code-signed and has not been run on a clean Windows install. Read
 [Known issues](#known-issues-fix-in-progress) and [Limits](#limits) before you bake a big map. What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -72,6 +72,8 @@ the unmodified tags of a Steam H2EK. It is not code-signed and has not been run 
 - **Cards with about 4 GB (1.4.1).** A 4 GB card used to be refused; it now bakes in more, smaller parts (checked with a pretend card only).
 - **Light probes in seconds (1.4.0).** The probe pass reuses the lightmap bake's capture, photon cast and lattice instead of making its own;
   the probe values are unchanged.
+- **Closer to the original tool (1.7.4).** Exact vertex lighting is on by default and takes seconds; bump-map light directions, light
+  probes, surfaces the lightmapper ignores and P8 pallets were matched more closely against the original tool.
 - **Bump mapping closer to the CPU tool (0.6.11).** The per-vertex light direction (what drives bump mapping) now matches
   the original tool much more closely, especially on maps with surface lights; lightmap colours are unchanged.
 - **8 GB cards (0.6.10).** Bakes are sized to fit 8 GB and 6 GB graphics cards, with the same lightmap (checked with a pretend
@@ -257,11 +259,9 @@ Start the exe. The H2EK folder and the map are remembered between launches; the 
    - **Keep PC responsive - Slower Bakes!** Splits the GPU work into short pieces (about 10 ms) and leaves the GPU idle between
      them (busy about 60% of the time), at low priority, so your desktop, videos and games stay smooth while it bakes. The
      lightmap is identical; the bake takes longer (about 1.5-1.8x on the tested maps). Command line: `--responsive`.
-   - **2004 Exact Vertex Lighting?** Makes the per-vertex lit geometry (instanced objects lit per vertex) match `tool_fast`'s own
-     write-back more closely by re-running the CPU's per-vertex visibility test while the tags are written. On the stock
-     Steam cyclotron this moves the vertex-lit records from about 85% to about 98% bit-exact. The lightmap pixels do not
-     change; the tag-writing step takes about 2 minutes longer. You likely don't need it. Command line:
-     `--exact-vertex-lighting`.
+   - **2004 Exact Vertex Lighting?** (on by default since 1.7.4) Gives the per-vertex lit geometry (instanced objects lit per vertex)
+     the original tool's per-vertex visibility test while the tags are written, so it matches much more closely. It adds a few
+     seconds; the lightmap pictures do not change. Not used by Draft Super. Command line: `--no-exact-vertex-lighting` turns it off.
    - **Stitch lightmap seams (Experimental)** (1.5.0, off by default). The same seam stitch as the mode "Seam stitch only", run on the
      lightmap this bake writes (the ambient occlusion layer too). Shadows elsewhere keep their sharpness; with it off, the lightmap is
      exactly what it was. Not the original tool's output. Command line: `--stitch-seams`.
@@ -337,7 +337,7 @@ Example: a Super lightmap of cyclotron with AO, written to the tags after the us
 ```
 
 Add `--dry-run` to print every step without starting or writing anything, and `--no-install` to bake into the work folder
-only. The Advanced settings are `--responsive`, `--exact-vertex-lighting`, `--scenery-permutation-fix`, `--fill-wide-holes`, `--write-p8` and `--direct-samples K`
+only. Exact vertex lighting is on unless you give `--no-exact-vertex-lighting`. The other Advanced settings are `--responsive`, `--scenery-permutation-fix`, `--fill-wide-holes`, `--write-p8` and `--direct-samples K`
 (1 to 64, Custom quality only); `--force-compat`
 runs the Compatibility mode (DF64) kernels on a GPU that has FP64 (for testing). Exit codes: 0 ok, 2 refused before anything
 was written, 3 failed, 4 cancelled.
@@ -413,10 +413,8 @@ These are open problems in this build.
 4. **Light probes: up to 1,024 points per BSP** (Halo 2's limit), baked in batches of 281. No real BSP with more than 281 points
    has been baked end to end yet; a BSP with more than 1,024 is refused up front (use Lightmap Only).
 5. **Drive-root H2EK folders** (for example `D:\`) are accepted but no real bake has been run from one yet.
-6. **Per-vertex lighting differs a little from `tool_fast`'s own write-back by default.** About 14-15% of the vertex-lit
-   records include samples that `tool_fast` drops (its visibility test is not reproduced by default). The lightmap bitmaps are
-   identical. **2004 Exact Vertex Lighting?** (Advanced settings) closes most of the gap; a faster fix inside the GPU bake is
-   planned.
+6. **Light probes fail on a map whose sky cube is black.** The probe step stops because the capture has no sky picture. Use
+   **Lightmap Only** on such a map (its probes are then reset, as the original tool's lightmap step does).
 7. **Corner texels (fixed in 0.6.6).** A lightmap UV can land exactly on a chart-corner texel the GPU bake left uncovered (seen on
    triplicate). 0.6.6 fills such texels from their covered neighbours and logs a warning instead of refusing the bake.
 8. **0.6.4 and 0.6.5: a refused stage could still be accepted.** In those versions a Lightmap Only bake could end DONE, and an install

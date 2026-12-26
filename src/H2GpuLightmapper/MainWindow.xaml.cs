@@ -894,7 +894,7 @@ namespace H2GpuLightmapper
             o.StageOnly = StageOnlyCheck.IsChecked == true;
             o.Responsive = ResponsiveCheck.IsChecked == true;        // X2
             o.CapturePath = CapturePathCheck.IsChecked == true;      // r31: "Use the old capture path (slower)" -> no tags-only chain
-            o.ExactVertexLighting = ExactVertexCheck.IsChecked == true;        // W2 (0.6.3): "2004 Exact Vertex Lighting?" -> gpu_bake -ExactVertexLighting
+            o.ExactVertexLighting = ExactVertexCheck.IsChecked == true && o.Quality != Quality.Draft;        // 1.7.4: on by default; Draft Super has no tag writer, so it is dropped there. W2 (0.6.3): "2004 Exact Vertex Lighting?" -> gpu_bake -ExactVertexLighting
             o.StitchSeams = StitchSeamsCheck.IsChecked == true;                // 1.5: "Stitch lightmap seams (Experimental)" -> gpu_bake -StitchSeams
             o.WriteP8 = WriteP8Check.IsChecked == true;                        // 1.7.2: "Also Write P8 Pallets?" -> H2LM_WRITE_P8=1 (BakePlanner.ApplyWriteP8)
             o.SceneryPermutationFix = SceneryPermCheck.IsChecked == true && SceneryPermCheck.IsEnabled;     // engine-gated: a greyed box is never passed on

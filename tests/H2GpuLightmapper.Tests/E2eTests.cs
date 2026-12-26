@@ -861,7 +861,7 @@ namespace H2GpuLightmapper.Tests
         private static void W2BothOptions()
         {
             var r = C.NewRoot();
-            var off = C.Bake(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--no-install");
+            var off = C.Bake(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--no-install", "--no-exact-vertex-lighting");
             Ok(off, "unticked bake");
             var bOff = r.Calls("gpu_bake").Single();
             Assert.True(!bOff.Arr("bound").Cast<string>().Any(x => x.StartsWith("ExactVertexLighting=") || x.StartsWith("Responsive=")), "unticked: neither switch bound");
@@ -873,7 +873,7 @@ namespace H2GpuLightmapper.Tests
             var argv = bOn.Arr("argv").Cast<string>().ToList();
             Assert.True(argv.Contains("-Responsive") && argv.Contains("-ExactVertexLighting"), "gpu_bake got both: " + string.Join(" ", argv));
             Assert.True(bOn.Arr("bound").Cast<string>().Contains("ExactVertexLighting=True") && bOn.Arr("bound").Cast<string>().Contains("Responsive=True"), "both switches bound");
-            Assert.Contains(on.Out, "exact vertex lighting on (slower tag writer)", "the plan / log says 'exact vertex lighting on (slower tag writer)'");
+            Assert.Contains(on.Out, "exact vertex lighting on", "the plan / log says 'exact vertex lighting on'");
             Assert.Contains(on.Out, "responsive on", "and 'responsive on'");
             // AO on: the AO layer's final stage is written by gpu_ao stage -> it gets --exact-vertex-lighting too (P6b); the AO trace / apply do not
             var r3 = C.NewRoot();

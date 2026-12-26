@@ -94,7 +94,7 @@ namespace H2GpuLightmapper.Tests
             Assert.Eq("Keep PC responsive - Slower Bakes!", BakeOptions.ResponsiveLabel, "label");
             Assert.Eq("Splits the GPU work into short pieces so your desktop, videos and games stay smooth while it bakes. The lightmap is identical; the bake takes longer.", BakeOptions.ResponsiveTip, "tooltip");
             Assert.Eq("2004 Exact Vertex Lighting?", BakeOptions.ExactVertexLightingLabel, "placeholder label");
-            Assert.Eq("You likely don't need this, this is just to shut Harcs brain up", BakeOptions.ExactVertexLightingTip, "placeholder tooltip");
+            Assert.Eq("On by default (1.7.4): vertex-lit objects get the 2004 tool's per-vertex visibility test, so they match the original tool more closely. Adds a few seconds to the tag writer. Not used by Draft Super.", BakeOptions.ExactVertexLightingTip, "tooltip");
         }
 
         // ------------------------------------------------------------------ Scenery Multi Permutation Fix (Experimental Improvement)
@@ -137,7 +137,7 @@ namespace H2GpuLightmapper.Tests
             var co = CliMain.BakeOptionsFrom(a);
             Assert.Eq(0, a.Errors.Count, "no errors: " + string.Join("; ", a.Errors));
             Assert.Eq(true, co.SceneryPermutationFix, "--scenery-permutation-fix");
-            Assert.True(!co.Responsive && !co.ExactVertexLighting, "independent of the other two");
+            Assert.True(!co.Responsive && co.ExactVertexLighting, "independent of the other two (exact vertex lighting is on by default since 1.7.4)");
             Assert.Eq(false, CliMain.BakeOptionsFrom(P("--h2ek", @"C:\H2", "--scenario", "s", "--bsp", "b")).SceneryPermutationFix, "absent: off");
             Assert.True(CliMain.Usage.Contains("--scenery-permutation-fix") && CliMain.Usage.Contains("Needs engine 0.6.4 or newer"), "the usage text lists the flag and the engine requirement");
             // the window's texts, exactly
@@ -300,10 +300,10 @@ namespace H2GpuLightmapper.Tests
             Assert.Eq(0, a.Errors.Count, "no errors: " + string.Join("; ", a.Errors));
             Assert.Eq(true, co.ExactVertexLighting, "--exact-vertex-lighting");
             Assert.Eq(false, co.Responsive, "independent of --responsive");
-            Assert.Eq(false, CliMain.BakeOptionsFrom(P("--h2ek", @"C:\H2", "--scenario", "s", "--bsp", "b")).ExactVertexLighting, "absent: off");
-            Assert.Eq("exact vertex lighting on (slower tag writer)", BakeOptions.ExactVertexLightingNote, "plan note text");
+            Assert.Eq(true, CliMain.BakeOptionsFrom(P("--h2ek", @"C:\H2", "--scenario", "s", "--bsp", "b")).ExactVertexLighting, "1.7.4: absent = on");
+            Assert.Eq("exact vertex lighting on", BakeOptions.ExactVertexLightingNote, "plan note text");
             Assert.Eq("2004 Exact Vertex Lighting?", BakeOptions.ExactVertexLightingLabel, "label");
-            Assert.Eq("You likely don't need this, this is just to shut Harcs brain up", BakeOptions.ExactVertexLightingTip, "tooltip (no '(coming in a later build)')");
+            Assert.Eq("On by default (1.7.4): vertex-lit objects get the 2004 tool's per-vertex visibility test, so they match the original tool more closely. Adds a few seconds to the tag writer. Not used by Draft Super.", BakeOptions.ExactVertexLightingTip, "tooltip (no '(coming in a later build)')");
         }
 
         private static void W2RunFolders()

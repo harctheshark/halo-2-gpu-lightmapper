@@ -73,11 +73,11 @@ namespace H2GpuLightmapper.App
         public bool NoOverlap;
         /// <summary>W2 (0.6.3) Advanced settings "2004 Exact Vertex Lighting?" / CLI --exact-vertex-lighting: every gpu_bake that writes the tags gets
         /// -ExactVertexLighting (the direct writer re-runs the CPU's 7-probe per-vertex visibility gate, so vertex-lit records match the 2004 tool
-        /// more closely; the tag writer is about 2 minutes slower on cyclotron). Default off: the argv is then byte-identical to before.</summary>
+        /// more closely). 1.7.4: ON by default (window box checked, CLI --no-exact-vertex-lighting to turn off; never for Draft) after the gate went native: tag writer 9-11 s.</summary>
         public bool ExactVertexLighting;
-        public const string ExactVertexLightingNote = "exact vertex lighting on (slower tag writer)";
+        public const string ExactVertexLightingNote = "exact vertex lighting on";
         public const string ExactVertexLightingLabel = "2004 Exact Vertex Lighting?";
-        public const string ExactVertexLightingTip = "You likely don't need this, this is just to shut Harcs brain up";
+        public const string ExactVertexLightingTip = "On by default (1.7.4): vertex-lit objects get the 2004 tool's per-vertex visibility test, so they match the original tool more closely. Adds a few seconds to the tag writer. Not used by Draft Super.";
         /// <summary>1.5 Advanced settings "Stitch lightmap seams (Experimental)" / CLI --stitch-seams: every gpu_bake that writes the tags gets -StitchSeams and
         /// the AO layer's stage (gpu_ao stage) gets --stitch-seams: the tag writer changes the texels next to lightmap seams (where two lightmap patches meet
         /// on a flat or gently curved surface) so both sides agree -- the hard straight lines a coarse lightmap shows there go away; shadows elsewhere keep

@@ -220,8 +220,8 @@
                             <StackPanel>
                                 <CheckBox x:Name="ResponsiveCheck" Content="Keep PC responsive - Slower Bakes!" Checked="Option_Changed" Unchecked="Option_Changed"
                                           ToolTip="Splits the GPU work into short pieces so your desktop, videos and games stay smooth while it bakes. The lightmap is identical; the bake takes longer."/>
-                                <CheckBox x:Name="ExactVertexCheck" Content="2004 Exact Vertex Lighting?" Margin="0,4,0,0" Checked="Option_Changed" Unchecked="Option_Changed"
-                                          ToolTip="You likely don't need this, this is just to shut Harcs brain up"/>
+                                <CheckBox x:Name="ExactVertexCheck" Content="2004 Exact Vertex Lighting?" IsChecked="True" Margin="0,4,0,0" Checked="Option_Changed" Unchecked="Option_Changed"
+                                          ToolTip="On by default (1.7.4): vertex-lit objects get the 2004 tool's per-vertex visibility test, so they match the original tool more closely. Adds a few seconds to the tag writer. Not used by Draft Super."/>
                                 <!-- 1.5: EXPERIMENTAL; gpu_bake -StitchSeams (the tag writer stitch-seams switch); the tooltip is set in code-behind (BakeOptions.StitchSeamsTip) -->
                                 <CheckBox x:Name="StitchSeamsCheck" Content="Stitch lightmap seams (Experimental)" Margin="0,4,0,0" Checked="Option_Changed" Unchecked="Option_Changed"/>
                                 <!-- 1.7.2: H2LM_WRITE_P8=1 on every engine process (the tag writer then writes the exact P8 copy; off = a one-colour placeholder); the tooltip is set in code-behind (BakeOptions.WriteP8Tip) -->

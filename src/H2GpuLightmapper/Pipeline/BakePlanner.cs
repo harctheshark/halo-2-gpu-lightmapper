@@ -212,7 +212,7 @@ namespace H2GpuLightmapper.Pipeline
                 p.Notes.Add("responsive on (\"" + BakeOptions.ResponsiveLabel + "\"): every gpu_bake gets -Responsive; the GPU work is split into short pieces so the desktop stays smooth, the lightmap is identical, the bake takes longer"
                             + (o.Ao || NeedsProbes(o, pi.ProbePoints) ? "; the AO trace and the light probe bake are run by driver scripts that cannot take the switch, so they get GPULM_RESPONSIVE=1 in their environment instead" : ""));
             if (o.ExactVertexLighting)
-                p.Notes.Add(BakeOptions.ExactVertexLightingNote + " (\"" + BakeOptions.ExactVertexLightingLabel + "\"): every gpu_bake gets -ExactVertexLighting; the tag writer re-runs the CPU's per-vertex visibility gate (about 2 minutes longer on cyclotron); it changes only the vertex-lit records, the lightmap bitmaps are unaffected"
+                p.Notes.Add(BakeOptions.ExactVertexLightingNote + " (\"" + BakeOptions.ExactVertexLightingLabel + "\"): every gpu_bake gets -ExactVertexLighting; the tag writer re-runs the CPU's per-vertex visibility gate (a few seconds); it changes only the vertex-lit records, the lightmap bitmaps are unaffected"
                             + (o.Ao ? "; the AO layer's final stage is written by 'gpu_ao stage', which gets --exact-vertex-lighting too" : ""));
             if (o.SceneryPermutationFix)
             {
