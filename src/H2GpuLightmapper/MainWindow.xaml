@@ -296,6 +296,8 @@
                 <Button x:Name="CancelBtn" Content="Cancel" MinWidth="80" Margin="6,0,0,0" IsEnabled="False" Click="CancelBtn_Click"/>
                 <Button x:Name="RestoreBtn" Content="Restore previous lightmap…" Margin="6,0,0,0" Click="RestoreBtn_Click"/>
                 <Button x:Name="LogsBtn" Content="Open logs" Margin="6,0,0,0" Click="LogsBtn_Click"/>
+                <Button x:Name="ImportBtn" Content="Import geometry…" Margin="6,0,0,0" Click="ImportBtn_Click"
+                        ToolTip="Import a level's .ASS into its BSP tag with tool / tool_fast, output shown in a panel (much faster than in a console window)"/>
             </DockPanel>
         </StackPanel>
 

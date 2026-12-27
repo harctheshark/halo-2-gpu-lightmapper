@@ -66,6 +66,16 @@ namespace H2Lm.Proc
             return e;
         }
 
+        /// <summary>The environment of a tool.exe run the user asked for (geometry import): the inherited one, PATH included, minus the
+        /// pipeline's own variables.</summary>
+        public static ChildEnvironment ForTool()
+        {
+            var e = FromCurrentProcess();
+            foreach (var p in StrippedPrefixes) e.RemovePrefix(p);
+            foreach (var n in StrippedNames) e.Remove(n);
+            return e;
+        }
+
         /// <summary>The bake child environment of FINAL_DESIGN.md section 5.</summary>
         public static ChildEnvironment ForBake(BakeEnvSpec s)
         {

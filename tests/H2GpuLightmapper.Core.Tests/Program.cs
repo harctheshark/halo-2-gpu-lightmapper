@@ -61,6 +61,7 @@ namespace H2GpuLightmapper.Core.Tests
             tests.AddRange(QuarantineTests.All());       // 0.6.8 RC antivirus quarantine re-check
             tests.AddRange(WorkMigrationTests.All());    // 0.6.12 GPU Lightmap Work -> GPU Work
             tests.AddRange(PackTests.All());             // 1.0 packed payload files (one LZMA stream per component)
+            tests.AddRange(ImportTests.All());           // geometry import
 
             int pass = 0, fail = 0, skip = 0;
             var sw = Stopwatch.StartNew();

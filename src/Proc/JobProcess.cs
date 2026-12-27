@@ -37,6 +37,7 @@ namespace H2Lm.Proc
         public bool KillOrphansAfterExit = true;                 // TerminateJobObject on whatever outlived the main process
         public Action<string> OnStdoutLine;                      // called on the stdout reader thread
         public Action<string> OnStderrLine;                      // called on the stderr reader thread
+        public Action<byte[], int, bool> OnRawOutput;            // (buffer, count, isStderr) on the reader threads, before any line splitting
         public string LogPath;                                   // optional UTF-8 log: stdout lines as-is, stderr lines "ERR| "
         public bool CaptureRaw;                                  // keep the raw bytes (tests)
     }
@@ -202,6 +203,11 @@ namespace H2Lm.Proc
                         try { n = fs.Read(buf, 0, buf.Length); } catch (IOException) { n = 0; }
                         if (n <= 0) break;
                         if (_o.CaptureRaw) lock (raw) raw.Write(buf, 0, n);
+                        if (_o.OnRawOutput != null)
+                        {
+                            try { _o.OnRawOutput(buf, n, isErr); } catch { }
+                            if (cb == null && _log == null) continue;      // the raw consumer splits for itself
+                        }
                         int s = 0;
                         for (int i = 0; i < n; i++)
                         {

@@ -8,7 +8,7 @@ Python or other runtime to install, and no PowerShell.
 > is not affiliated with or endorsed by them. See [Credits and thanks](#credits-and-thanks) and
 > [Transparency](#transparency-this-project-was-vibecoded).
 
-**Release status: release 1.7.5** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
+**Release status: release 1.7.6** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
 the unmodified tags of a Steam H2EK. It is not code-signed and has not been run on a clean Windows install. Read
 [Known issues](#known-issues-fix-in-progress) and [Limits](#limits) before you bake a big map. What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -72,6 +72,8 @@ the unmodified tags of a Steam H2EK. It is not code-signed and has not been run 
 - **Cards with about 4 GB (1.4.1).** A 4 GB card used to be refused; it now bakes in more, smaller parts (checked with a pretend card only).
 - **Light probes in seconds (1.4.0).** The probe pass reuses the lightmap bake's capture, photon cast and lattice instead of making its own;
   the probe values are unchanged.
+- **Geometry import (1.7.6).** **Import geometry…** runs `tool` / `tool_fast` on a level's `.ASS` with the output in a panel, several
+  times faster than in a console window, after backing up the BSP tag and the scenario.
 - **Closer to the original tool (1.7.4).** Exact vertex lighting is on by default and takes seconds; bump-map light directions, light
   probes, surfaces the lightmapper ignores and P8 pallets were matched more closely against the original tool.
 - **Bump mapping closer to the CPU tool (0.6.11).** The per-vertex light direction (what drives bump mapping) now matches
@@ -120,7 +122,7 @@ Two numbers are given for every map:
 Super quality, on the author's PC (RTX 4090), measured with 1.0.x. The lower rows (needle, high_10, mainmenu) are the maps with the largest
 remaining gap to the CPU. Since 1.2.0 the reference farm's black hole texels are filled, as a single tool process does, and the per-texel
 noise differs from the CPU's: Accuracy against the CPU farm reference, Super, one fresh capture per map: headlong 99.73% floored / 98.46% un-floored (1.0.2 on the same capture: 100.00% / 98.73%; 1.2.0 with the farm fill: 99.99% / 98.72%), cyclotron 99.72% / 98.45% (1.0.2: 99.96% / 98.69%; farm fill: 99.96% / 98.69%). Light probes: the spherical-harmonics light of the triplicate probes matches the CPU super bake at
-99.53%.
+99.79% (1.7.6; `waterworks` 99.5%, `containment` 99.63%).
 
 Ambient occlusion is **not** part of these numbers. It is an artistic layer the CPU lightmapper does not have, so a lightmap
 baked with AO no longer matches the CPU result. With AO off the app reproduces the validated lightmap. A fresh capture is not
@@ -323,6 +325,7 @@ The same exe works from a terminal, and no window opens.
       [--ao [--ao-strength X] [--ao-exponent Y]] [--reuse-capture [--rebake-hint]] [--yes] [--no-install]
 "H2 GPU Lightmapper.exe" --cli bake --h2ek DIR --map FILE.map [--map-out OUT.map] [--bsp B]
       [--sky-cubemap SKY=BITMAP|none|auto] [--vista-out yes|no] [same quality / mode / AO options]
+"H2 GPU Lightmapper.exe" --cli import-structure --path ASS-OR-FOLDER [--tool tool|tool_fast] [--h2ek DIR] [--bsp B] [--no-backup]
 "H2 GPU Lightmapper.exe" --cli restore --h2ek DIR --scenario S --bsp B [--list | --from BACKUP | --undo-last-install]
 "H2 GPU Lightmapper.exe" --cli doctor [--h2ek DIR]
 "H2 GPU Lightmapper.exe" --cli cleanup --h2ek DIR [--dry-run] [--legacy]

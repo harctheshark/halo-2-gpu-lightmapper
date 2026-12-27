@@ -18,9 +18,61 @@ namespace H2GpuLightmapper.Tests
             yield return T("ui: the window loads, renders off-screen and exits (snapshot PNG, sandbox root)", Snapshot);
             yield return T("ui: the XAML carries the section-4 defaults (Super, Standard, AO off 1.0 / 0.5, reuse off, 50M / 16)", XamlDefaults);
             yield return T("ui: the window's Bake (defaults: Super / Standard / install) on triplicate runs the whole probe path (sandbox)", UiAutoBake);
+            yield return T("ui: the geometry import panel loads (never shown), counts, colours, filters and steps through errors", ImportPanel);
             yield return T("rules: no recursive delete in the exe and its tests (code rule)", NoRecursiveDelete);
             yield return T("ui 0.6.4: the BSP picker lists structure_bsps entries (labels from BspChoice, engine-gated), selection feeds BakeOptions.BspRel; the scenario picker skips tags\\temp_scenario; the scan result shows names", PickerWiring);
             yield return T("ui 1.7.1: Bake all BSPs runs every listed BSP in turn (own BspRel, own reuse verdict), continues past a refusal, Cancel/close stop the run, scenario bakes only", AllBspsWiring);
+        }
+
+        private sealed class NoHost : H2GpuLightmapper.Ui.IImportHost
+        {
+            public string ImportRoot { get { return null; } }
+            public string ImportBlocked() { return "no"; }
+            public void ImportStarted() { }
+            public void ImportEnded(H2GpuLightmapper.Core.Import.ImportTarget t, H2GpuLightmapper.Core.Import.ImportResult r, string m, bool bake) { }
+        }
+
+        private static void ImportPanel()
+        {
+            Exception failed = null;
+            var th = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    var w = new H2GpuLightmapper.Ui.ImportWindow(new NoHost());
+                    var output = new H2GpuLightmapper.Core.Import.ToolOutput();
+                    w.Begin(output);
+                    var bytes = System.Text.Encoding.ASCII.GetBytes("one\r\n### WARNING two\r\n### ERROR three\r\nfour\r\n### ERROR five\r\n");
+                    output.Add(bytes, bytes.Length, false);
+                    w.Flush();
+                    var root = (System.Windows.FrameworkElement)w.Content;
+                    root.Measure(new System.Windows.Size(880, 600));
+                    root.Arrange(new System.Windows.Rect(0, 0, 880, 600));
+                    var list = (System.Windows.Controls.ListBox)w.FindName("LogList");
+                    Func<string, string> text = n => ((System.Windows.Controls.TextBlock)w.FindName(n)).Text;
+                    Assert.Eq("2 errors", text("ErrorCount"), "error counter");
+                    Assert.Eq("1 warning", text("WarningCount"), "warning counter");
+                    Assert.Eq(5, list.Items.Count, "lines");
+                    w.GoToError(+1);
+                    Assert.Eq(2, list.SelectedIndex, "next error");
+                    w.GoToError(+1);
+                    Assert.Eq(4, list.SelectedIndex, "next again");
+                    w.GoToError(+1);
+                    Assert.Eq(2, list.SelectedIndex, "wraps");
+                    w.GoToError(-1);
+                    Assert.Eq(4, list.SelectedIndex, "previous wraps");
+                    ((System.Windows.Controls.CheckBox)w.FindName("ErrorsOnlyCheck")).IsChecked = true;
+                    Assert.Eq(2, list.Items.Count, "errors only");
+                    Assert.True(((System.Windows.Controls.CheckBox)w.FindName("BackupCheck")).IsChecked == true, "backup is on by default");
+                    Assert.True(!w.Running, "nothing runs");
+                }
+                catch (Exception e) { failed = e; }
+                finally { System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+            });
+            th.SetApartmentState(System.Threading.ApartmentState.STA);
+            th.Start();
+            th.Join();
+            if (failed != null) throw new TestFailure(failed.ToString());
         }
 
         private static void AllBspsWiring()

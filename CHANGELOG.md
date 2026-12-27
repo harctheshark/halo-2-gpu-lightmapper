@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.7.6 (2026-12-27)
+
+Exe SHA-256 `65807892f80198d162731c3b732eba4d86dd88ba25024e537123eaea613c4ea7` (29,483,520 bytes).
+
+Closer to the original tool, and a faster geometry import. **Lightmaps and light probes change slightly compared with 1.7.5.**
+
+- **Light probes match the original tool more closely.** Probe surface hits are now shaded with the smooth surface normal, pure white
+  texels stay white, and the probe brightness average is summed the way the tool sums it. Against `tool_fast` at Super (spherical-harmonics
+  light): `waterworks` 96.8% to 99.5%, `triplicate` 99.63% to 99.79%, `containment` 99.20% to 99.63%.
+- **One visibility test matches the original tool more closely.** When the lightmapper checks whether a photon is visible, it now finds
+  see-through surfaces in front of a wall more reliably and skips surfaces the tool never tests. The lightmap differences are small
+  (`headlong` 98.7219% to 98.7225% un-floored; `cyclotron` 98.690769% to 98.690770%).
+- **Import geometry (new).** The **Import geometry…** button (and `--cli import-structure`) runs `tool` or `tool_fast` on a level's
+  `.ASS` and shows the output in a panel, with errors and warnings easy to find. It gives the same tags and is several times faster than
+  in a console window (in our tests, `tool.exe`: `cyclotron` 65 s to 10 s, `05a` 183 s to 35 s). The BSP tag and the scenario are backed up first.
+- **Checks.** Real bakes with this exe passed: Super and Custom quality, an ambient occlusion bake, light probe bakes (`triplicate`, `waterworks`) and Draft Super on four maps; against 1.7.5 the lightmap pictures are the same or differ in under 0.001 % of bytes by more than 2 levels, and the plans of 17 option sets are unchanged. The test suite passed (core 126, window and command line 155 + 4 window tests, payload 12, DLL slots 31, ambient occlusion / wording / personal-path / public-snapshot checks). Three sandbox extraction tests (T0/T1) failed on leftovers of earlier runs on the test PC, not on the code, as for 1.7.5.
+- **First start.** 1.7.6 unpacks its own engine folder (`GPU Work\_runtime\1.7.6-8b9fc960`) once, about 175 MB per H2EK; the 1.7.5 folder next to it can be deleted.
+
 ## 1.7.5 (2026-12-26)
 
 Exe SHA-256 `624a0527637b676b0da63d2d1ce8eea816405679b8759326911f64d45fa1b96b` (28,303,872 bytes).

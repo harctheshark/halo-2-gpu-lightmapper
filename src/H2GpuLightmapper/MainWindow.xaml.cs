@@ -515,7 +515,7 @@ namespace H2GpuLightmapper
         private void SetOp(string name)
         {
             _op = name;
-            if (name != null) { ShutdownBlock.Create(this, "H2 GPU Lightmapper is writing lightmap tags (" + name + ")"); SetStatus(Palette.Fg, name + " …"); }
+            if (name != null) { ShutdownBlock.Create(this, "H2 GPU Lightmapper is writing tags (" + name + ")"); SetStatus(Palette.Fg, name + " …"); }
             else ShutdownBlock.Destroy(this);
             UpdateActionButtons();
         }
@@ -1475,7 +1475,7 @@ namespace H2GpuLightmapper
                 // review fix (finding 7): a restore / undo / repair is writing; closing now would leave a half-written set
                 _closeAfterOp = true;
                 e.Cancel = true;
-                SetStatus(Palette.Warn, "\"" + _op + "\" is writing the lightmap tags -- the window closes as soon as it has finished.");
+                SetStatus(Palette.Warn, "\"" + _op + "\" is writing tags -- the window closes as soon as it has finished.");
                 return;
             }
             if (!BakeRunning)

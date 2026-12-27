@@ -1,0 +1,4 @@
+--- cyclotron.jms
+processing environment geometry...
+### ERROR failed to add import info - file doesn't exist: data\scenarios\multi\cyclotron\structure\cyclotron.jms
+### ERROR structure import pipeline failed for scenarios\multi\cyclotron\cyclotron

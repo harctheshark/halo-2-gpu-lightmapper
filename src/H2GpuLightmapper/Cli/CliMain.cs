@@ -19,7 +19,7 @@ using Json = H2GpuLightmapper.Core.Util.Json;
 
 namespace H2GpuLightmapper.Cli
 {
-    public static class CliMain
+    public static partial class CliMain
     {
         public const int ExitOk = 0, ExitRefused = 2, ExitFailed = 3, ExitCancelled = 4;
 
@@ -53,6 +53,16 @@ namespace H2GpuLightmapper.Cli
         --sky-cubemap <sky tag name or its last part>=<cube-map bitmap tag path | none | auto> sets it per sky (repeatable).
         A Vista map (cache v8): converted to MCC form with h2conv, baked like an MCC map, injected into an MCC copy; --vista-out yes (the default) then converts
         the result back to a Vista map = <name>_gpulm.map; --vista-out no keeps the MCC map = <name>_gpulm_mcc.map.
+  ""H2 GPU Lightmapper.exe"" --cli import-structure --path LEVEL.ASS|FOLDER [--tool tool|tool_fast] [--h2ek DIR] [--bsp B] [--log FILE] [--cancel-file F]
+        [--no-backup] [--then-bake BAKE-OPTIONS...]
+        Imports a level's geometry (the structure BSP) = ""tool structure-new <level> <bsp>"" for <kit>\data\<level>\structure\<bsp>.ASS, with tool's output in a
+        pipe and no console window (several times faster than in a console window, the same tags). This WRITES the BSP tag and the scenario in the kit's tags.
+        --path: the .ASS file, or the level's data folder (--bsp picks one when it has several). --tool: tool.exe (default) or tool_fast.exe of that kit
+        (tool_fast is faster, but its collision BSP can differ slightly from tool's). --h2ek is taken from the path when left out. --log FILE saves the output.
+        Before tool runs, the BSP tag and the scenario are copied to WORK\_TAGBAK_ui\<scenario>_<bsp>_before_import_<yyyyMMdd_HHmmss>
+        (the oldest and the newest 5 per BSP are kept); if that fails nothing is imported. --no-backup skips it.
+        --then-bake: everything after it goes to the bake (""--cli bake"" with this kit, scenario and BSP), only when the import succeeded.
+        Exit 0 imported (and baked), 2 refused before anything ran, 3 failed, 4 cancelled. --import-structure PATH is the same as import-structure --path PATH.
   ""H2 GPU Lightmapper.exe"" --cli restore --h2ek DIR --scenario S --bsp B [--list | --from BACKUP | --undo-last-install] [--dry-run]
   ""H2 GPU Lightmapper.exe"" --cli restore --h2ek DIR --recover
   ""H2 GPU Lightmapper.exe"" --cli cleanup-alias --h2ek DIR   (removes the H2GLM\<k6> short-path link to that H2EK's work folder)
@@ -172,6 +182,8 @@ namespace H2GpuLightmapper.Cli
                 case "status": return Status(args, start);
                 case "cleanup-alias": return CleanupAlias(args, start);
                 case "cleanup": return Cleanup(args, start);
+                case "import-structure": return ImportStructure(args, start);
+                case "--import-structure": return ImportStructure(ImportAlias(args, start), start);
                 case null: case "help": case "--help": case "-h": case "/?":
                     Console.WriteLine(Usage);
                     return verb == null ? ExitRefused : ExitOk;
@@ -286,13 +298,14 @@ namespace H2GpuLightmapper.Cli
             return o;
         }
 
+        private static readonly string[] BakeValues = { "--h2ek", "--scenario", "--bsp", "--map", "--map-out", "--vista-out", "--quality", "--photons", "--rays", "--direct-samples", "--mode", "--ao-strength", "--ao-exponent", "--ao-fallback", "--probes-fallback",
+            "--worker", "--probe-worker", "--dev-max-calls", "--probe-points", "--assume-vram-mb", "--assume-other-vram-mb", "--lock-wait-min", "--lock-poll-s", "--cancel-file", "--install-retries", "--install-retry-wait-s", "--dev-simulate-quarantine" };
+        private static readonly string[] BakeSwitches = { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--no-exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--write-p8", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" };
+        private static readonly string[] BakeMulti = { "--sky-cubemap" };
+
         private static int Bake(string[] args, int start)
         {
-            var a = ParseFor(args, start + 1,
-                new[] { "--h2ek", "--scenario", "--bsp", "--map", "--map-out", "--vista-out", "--quality", "--photons", "--rays", "--direct-samples", "--mode", "--ao-strength", "--ao-exponent", "--ao-fallback", "--probes-fallback",
-                        "--worker", "--probe-worker", "--dev-max-calls", "--probe-points", "--assume-vram-mb", "--assume-other-vram-mb", "--lock-wait-min", "--lock-poll-s", "--cancel-file", "--install-retries", "--install-retry-wait-s", "--dev-simulate-quarantine" },
-                new[] { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--no-exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--write-p8", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" },
-                new[] { "--sky-cubemap" });
+            var a = ParseFor(args, start + 1, BakeValues, BakeSwitches, BakeMulti);
             var o = BakeOptionsFrom(a);
             var so = new SessionOptions
             {

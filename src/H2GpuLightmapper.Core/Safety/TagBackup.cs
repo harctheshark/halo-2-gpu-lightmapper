@@ -52,7 +52,7 @@ namespace H2GpuLightmapper.Core.Safety
         }
     }
 
-    public enum BackupKind { LightmapSet, LtmpOnly, BeforeRestore }
+    public enum BackupKind { LightmapSet, LtmpOnly, BeforeRestore, BeforeImport }
 
     public sealed class BackupResult
     {
@@ -95,6 +95,35 @@ namespace H2GpuLightmapper.Core.Safety
             res.ScenarioIncluded = withScenario;
             string ts = now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             string leafName = set.Leaf + "_" + set.Bsp + "_" + (kind == BackupKind.BeforeRestore ? "before_restore_" : "") + ts;
+            Write(work, leafName, set.TagDir, set.Prefix, set.ScenarioRel, set.Bsp, copy, res, now);
+            return res;
+        }
+
+        /// <summary>The "prefix" of an import backup in backup.json / source.txt: not a lightmap set's prefix, so "Restore previous
+        /// lightmap" never offers it and retention counts it apart from the lightmap backups.</summary>
+        public static string ImportPrefix(string leaf, string bsp) { return leaf + "_" + bsp + "_import"; }
+
+        /// <summary>
+        /// Backs up what a geometry import overwrites, before tool runs: the structure BSP tag and the .scenario, those that exist, to
+        /// WORK\_TAGBAK_ui\&lt;leaf&gt;_&lt;bsp&gt;_before_import_&lt;yyyyMMdd_HHmmss&gt;\ with the same md5-verified copies and
+        /// manifest files as a bake's backup. Returns null when neither exists (a first import: nothing to lose). Throws when any
+        /// copy does not verify.
+        /// </summary>
+        public static BackupResult CreateForImport(string work, string tagDir, string scenarioRel, string bsp, DateTime now)
+        {
+            string leaf = Path.GetFileName(scenarioRel);
+            var present = new[] { bsp + ".scenario_structure_bsp", leaf + ".scenario" }.Where(n => File.Exists(Path.Combine(tagDir, n))).ToList();
+            if (present.Count == 0) return null;
+            var res = new BackupResult { Kind = BackupKind.BeforeImport, ExistedNames = present };
+            res.ScenarioIncluded = present.Any(n => n.EndsWith(".scenario", StringComparison.OrdinalIgnoreCase));
+            string leafName = leaf + "_" + bsp + "_before_import_" + now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+            Write(work, leafName, tagDir, ImportPrefix(leaf, bsp), scenarioRel, bsp, present, res, now);
+            return res;
+        }
+
+        private static void Write(string work, string leafName, string tagDir, string prefix, string scenarioRel, string bsp,
+                                  List<string> copy, BackupResult res, DateTime now)
+        {
             Directory.CreateDirectory(UiRoot(work));
             // review fix (finding 3): the set is built in "<final>.tmp_<rand>" and renamed to its final name only after
             // backup.json is written, so a copy that fails (disk full) or a power cut never leaves a folder that looks like a
@@ -105,12 +134,12 @@ namespace H2GpuLightmapper.Core.Safety
             Directory.CreateDirectory(tmp);
             foreach (var n in copy)
             {
-                string md5 = SafeFs.CopyVerified(Path.Combine(set.TagDir, n), Path.Combine(tmp, n));
+                string md5 = SafeFs.CopyVerified(Path.Combine(tagDir, n), Path.Combine(tmp, n));
                 res.Files.Add(new KeyValuePair<string, string>(n, md5));
             }
-            File.WriteAllText(Path.Combine(tmp, "source.txt"), set.TagDir + "\r\n" + set.Prefix);
-            var j = new JObj().Add("schema", 1).Add("made", now.ToString("s", CultureInfo.InvariantCulture)).Add("kind", kind.ToString())
-                .Add("tagDir", set.TagDir).Add("prefix", set.Prefix).Add("scenario", set.ScenarioRel).Add("bsp", set.Bsp).Add("firstBake", res.FirstBake)
+            File.WriteAllText(Path.Combine(tmp, "source.txt"), tagDir + "\r\n" + prefix);
+            var j = new JObj().Add("schema", 1).Add("made", now.ToString("s", CultureInfo.InvariantCulture)).Add("kind", res.Kind.ToString())
+                .Add("tagDir", tagDir).Add("prefix", prefix).Add("scenario", scenarioRel).Add("bsp", bsp).Add("firstBake", res.FirstBake)
                 .Add("files", res.Files.Select(f => (object)new JObj().Add("name", f.Key).Add("md5", f.Value)).ToList())
                 .Add("existedNames", res.ExistedNames.Cast<object>().ToList())
                 .Add("radiance", res.RadianceMd5.Select(kv => (object)new JObj().Add("name", Path.GetFileName(kv.Key)).Add("md5", kv.Value)).ToList())
@@ -128,7 +157,6 @@ namespace H2GpuLightmapper.Core.Safety
                 }
             }
             res.Dir = final;
-            return res;
         }
 
         /// <summary>The infix of a backup folder still being written (never a restore candidate).</summary>

@@ -1,0 +1,93 @@
+<Window x:Class="H2GpuLightmapper.Ui.ImportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Import geometry" Width="900" Height="640" MinWidth="640" MinHeight="420"
+        Background="#FF1E1E1E" Foreground="#FFE6E6E6" FontFamily="Segoe UI" FontSize="12.5"
+        WindowStartupLocation="CenterOwner" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="DarkTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <GroupBox Grid.Row="0" Header="Level geometry">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Style="{StaticResource FieldLabel}" Text="Level"/>
+                <DockPanel Grid.Column="1">
+                    <Button x:Name="PickFolderBtn" DockPanel.Dock="Right" Content="Data folder…" Margin="6,0,0,0" Click="PickFolder_Click"
+                            ToolTip="Pick the level's data folder (the one that holds structure\)"/>
+                    <Button x:Name="PickAssBtn" DockPanel.Dock="Right" Content=".ASS file…" Margin="6,0,0,0" Click="PickAss_Click"
+                            ToolTip="Pick the level's geometry file, data\…\structure\&lt;bsp&gt;.ASS"/>
+                    <TextBox x:Name="PathBox" TextChanged="Path_Changed" FontSize="11.5"
+                             ToolTip="The .ASS file or the level's data folder, inside the data folder of the H2EK picked in the main window"/>
+                </DockPanel>
+                <TextBlock x:Name="BspLabel" Grid.Row="1" Style="{StaticResource FieldLabel}" Margin="0,5,8,0" Text="BSP" Visibility="Collapsed"/>
+                <ComboBox x:Name="BspCombo" Grid.Row="1" Grid.Column="1" Margin="0,5,0,0" Width="260" HorizontalAlignment="Left" Visibility="Collapsed" SelectionChanged="Bsp_Changed"/>
+                <TextBlock Grid.Row="2" Style="{StaticResource FieldLabel}" Margin="0,7,8,0" Text="Tool"/>
+                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,7,0,0">
+                    <RadioButton x:Name="ToolExe" GroupName="Exe" Content="tool.exe" IsChecked="True" Checked="Tool_Changed"
+                                 ToolTip="The editing kit's standard tool (default)"/>
+                    <RadioButton x:Name="ToolFastExe" GroupName="Exe" Content="tool_fast.exe (faster)" Margin="14,0,0,0" Checked="Tool_Changed"
+                                 ToolTip="Imports about twice as fast, but its output is not always the same as tool.exe: on some levels (05a, for one) the collision BSP differs slightly. Use tool.exe for the final import."/>
+                </StackPanel>
+                <TextBlock x:Name="CommandText" Grid.Row="3" Grid.Column="1" Margin="0,5,0,0" Style="{StaticResource Dim}" TextWrapping="Wrap"/>
+            </Grid>
+        </GroupBox>
+
+        <StackPanel Grid.Row="1" Margin="0,8,0,6">
+            <WrapPanel>
+                <Button x:Name="ImportBtn" Style="{StaticResource AccentButton}" Content="Import" MinWidth="90" Click="Import_Click"
+                        ToolTip="Runs tool structure-new with its output shown here instead of a console window (much faster, same tags). Writes the BSP tag and the scenario."/>
+                <Button x:Name="CancelBtn" Content="Cancel" MinWidth="80" Margin="6,0,0,0" IsEnabled="False" Click="Cancel_Click"
+                        ToolTip="Ends tool. Once tool has started saving the tags it is left to finish."/>
+                <CheckBox x:Name="BackupCheck" Content="Back up the BSP before importing" IsChecked="True" Margin="14,0,0,0" VerticalAlignment="Center"
+                          ToolTip="Copies the BSP tag and the scenario to the work folder's _TAGBAK_ui before tool overwrites them. If the copy fails, nothing is imported."/>
+                <CheckBox x:Name="BakeAfterCheck" Content="Bake after a successful import" Margin="14,0,0,0" VerticalAlignment="Center"
+                          ToolTip="Then starts a bake of this BSP with the options set in the main window (it asks first, like the Bake button)"/>
+            </WrapPanel>
+            <TextBlock x:Name="StatusLine" Margin="0,6,0,0" TextWrapping="Wrap" Text="Ready."/>
+            <TextBlock x:Name="ProgressLine" Margin="0,2,0,0" Style="{StaticResource Dim}" FontFamily="Consolas" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+
+        <WrapPanel Grid.Row="2" Margin="0,0,0,4">
+            <TextBlock x:Name="ErrorCount" VerticalAlignment="Center" FontWeight="SemiBold" Text="0 errors"/>
+            <TextBlock x:Name="WarningCount" VerticalAlignment="Center" FontWeight="SemiBold" Margin="10,0,0,0" Text="0 warnings"/>
+            <Button x:Name="PrevErrorBtn" Content="▲ Previous error" Padding="8,1" Margin="14,0,0,0" Click="PrevError_Click"/>
+            <Button x:Name="NextErrorBtn" Content="▼ Next error" Padding="8,1" Margin="6,0,0,0" Click="NextError_Click"/>
+            <CheckBox x:Name="ErrorsOnlyCheck" Content="Errors only" Margin="10,0,0,0" VerticalAlignment="Center" Checked="ErrorsOnly_Changed" Unchecked="ErrorsOnly_Changed"/>
+            <Button x:Name="CopyBtn" Content="Copy" Padding="8,1" Margin="14,0,0,0" Click="Copy_Click" ToolTip="Copies the selected lines, or everything shown when nothing is selected"/>
+            <Button x:Name="SaveBtn" Content="Save log…" Padding="8,1" Margin="6,0,0,0" Click="Save_Click"/>
+            <Button x:Name="WarningsBtn" Content="Open warnings (.wrl)" Padding="8,1" Margin="6,0,0,0" IsEnabled="False" Click="Warnings_Click"
+                    ToolTip="The geometry tool wrote to show the problem places (&lt;name&gt;_warnings.wrl)"/>
+        </WrapPanel>
+
+        <ListBox x:Name="LogList" Grid.Row="3" Background="{StaticResource LogBg}" BorderBrush="{StaticResource Edge}" FontFamily="Consolas" FontSize="11.5"
+                 SelectionMode="Extended" VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}"/>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </Grid>
+</Window>

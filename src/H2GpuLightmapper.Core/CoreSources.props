@@ -11,6 +11,7 @@
     <Compile Include="$(H2LmCoreDir)Payload\*.cs" Link="Core\Payload\%(Filename)%(Extension)" />
     <Compile Include="$(H2LmCoreDir)Discovery\*.cs" Link="Core\Discovery\%(Filename)%(Extension)" />
     <Compile Include="$(H2LmCoreDir)Preflight\*.cs" Link="Core\Preflight\%(Filename)%(Extension)" />
+    <Compile Include="$(H2LmCoreDir)Import\*.cs" Link="Core\Import\%(Filename)%(Extension)" />
     <Compile Include="$(H2LmCoreDir)Run\*.cs" Link="Core\Run\%(Filename)%(Extension)" />
     <Compile Include="$(H2LmCoreDir)Safety\*.cs" Link="Core\Safety\%(Filename)%(Extension)" />
     <Compile Include="$(H2LmCoreDir)Util\*.cs" Link="Core\Util\%(Filename)%(Extension)" />
