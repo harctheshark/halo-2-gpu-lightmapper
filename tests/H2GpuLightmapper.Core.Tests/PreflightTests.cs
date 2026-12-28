@@ -54,8 +54,8 @@ namespace H2GpuLightmapper.Core.Tests
             Assert.Eq(Path.Combine(C.MineRoot, ShellPaths.WorkFolderName) + "\\", r.SlotPlan.SlotBase, "slot base == WORK (0.6.12: GPU Work, a patch; the pristine string named GPU Lightmap Work)");
             // SF1 2026-10-20: the live DB has since been extended by the scenery scanner (no longer the shipped 6814f29a); an existing
             // DB is kept as is and reported as Info, which is the rule under test
-            bool shippedDb = SafeFs.Md5File(Path.Combine(C.MineRoot, "h2v_scenery_bounds.db")).StartsWith("6814f29a", StringComparison.Ordinal);
-            Assert.Eq(shippedDb ? CheckLevel.Ok : CheckLevel.Info, r.Get("boundsdb").Level, "bounds DB present (" + (shippedDb ? "the shipped 6814f29a" : "an extended one, kept as is") + ")");
+            bool shippedDb = SafeFs.Md5File(Path.Combine(C.MineRoot, "h2v_scenery_bounds.db")).StartsWith(PreflightChecks.BoundsDbMd5, StringComparison.Ordinal);
+            Assert.Eq(shippedDb ? CheckLevel.Ok : CheckLevel.Info, r.Get("boundsdb").Level, "bounds DB present (" + (shippedDb ? "the shipped one" : "an extended one, kept as is") + ")");
             Assert.True(r.Get("fs.writable") == null && r.Get("tool.smoke") == null, "no write probe / no tool run on production");
             Assert.Eq(listing, Directory.GetFileSystemEntries(C.MineRoot).Length, "nothing created in the production root");
             Assert.Contains(r.ToJson(), "\"ok\": true", "json");

@@ -149,7 +149,22 @@ namespace H2GpuLightmapper.DllSlots
             new[] { new SlotSpec("kBaseDir", 444772, 61, ".rdata"), new SlotSpec("g_dirBuf", 692736, 300, ".data") },
             SlotLayoutSource.Known);
 
-        public static IReadOnlyList<SlotLayout> All { get; } = new[] { Production, ProductionV062, ProductionV064, Skeleton, SkeletonV064, SkeletonV069 };
+        /// <summary>1.7.8: the placed-light fixes in the estimator source; same slot offsets and sizes as the DLLs they replace (d6147fce, 56b774df, and the
+        /// AO engine's 5c6aeea9). Test "1.7.8 layouts".</summary>
+        public static readonly SlotLayout ProductionV178 = new SlotLayout(
+            "gpulm_estimator (production, 1.7.8)", "1425c9d112881ebbe9934ea6ff102c34", 794624,
+            new[] { new SlotSpec("kBaseDir", 460256, 61, ".rdata"), new SlotSpec("g_dirBuf", 767496, 300, ".data") },
+            SlotLayoutSource.Known);
+        public static readonly SlotLayout SkeletonV178 = new SlotLayout(
+            "gpulm_estimator (skeleton, 1.7.8)", "8acc4473dc45530ddad2deb0be33566f", 716800,
+            new[] { new SlotSpec("kBaseDir", 444772, 61, ".rdata"), new SlotSpec("g_dirBuf", 692736, 300, ".data") },
+            SlotLayoutSource.Known);
+        public static readonly SlotLayout SkeletonAoV178 = new SlotLayout(
+            "gpulm_estimator (skeleton of the AO engine, 1.7.8)", "aba24326c4b53711a1e710abe6c4c900", 697856,
+            new[] { new SlotSpec("kBaseDir", 428436, 61, ".rdata"), new SlotSpec("g_dirBuf", 674304, 300, ".data") },
+            SlotLayoutSource.Known);
+
+        public static IReadOnlyList<SlotLayout> All { get; } = new[] { Production, ProductionV062, ProductionV064, ProductionV178, Skeleton, SkeletonV064, SkeletonV069, SkeletonV178, SkeletonAoV178 };
 
         public static SlotLayout ByPristineMd5(string md5)
         {

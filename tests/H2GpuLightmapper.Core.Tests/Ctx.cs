@@ -12,8 +12,8 @@ namespace H2GpuLightmapper.Core.Tests
     /// <summary>Shared test context: paths, md5-checked fixture copies of production files, the test payload.</summary>
     internal sealed class Ctx : IDisposable
     {
-        public const string ProdDllMd5 = "d6147fce6e3979a37178d2e14d092227";      // W3 2026-10-21: the 0.6.4-promoted engine_v373 DLL (W1: b2370477, was aaf10a0f)
-        public const string SkelDllMd5 = "56b774df2fce703a9a63da793aab7c8c";      // 0.6.9: engine_v374 skeleton-mode DLL with the fast NeuQuant (was 5c6aeea9 in 0.6.4-0.6.8)
+        public const string ProdDllMd5 = "1425c9d112881ebbe9934ea6ff102c34";      // 1.7.8: placed-light fixes (was d6147fce). W3 2026-10-21: the 0.6.4-promoted engine_v373 DLL (W1: b2370477, was aaf10a0f)
+        public const string SkelDllMd5 = "8acc4473dc45530ddad2deb0be33566f";      // 1.7.8: placed-light fixes (was 56b774df). 0.6.9: engine_v374 skeleton-mode DLL with the fast NeuQuant (was 5c6aeea9 in 0.6.4-0.6.8)
         public const string LmwInstallMd5 = "4608af880327453b6e07844d6e7e95b9";
 
         public string Project, SandboxParent, ShortParent, PyDir, MineRoot, FixturesDir;
@@ -90,20 +90,23 @@ namespace H2GpuLightmapper.Core.Tests
             FxSkelDll = CopyChecked(Path.Combine(engine, @"v043-tagwriter\dll\gpulm_estimator.dll"), "fx_skel.dll", SkelDllMd5);
             FxLmwInstall = CopyChecked(Path.Combine(engine, @"v043-tagwriter\lmw_install.py"), "lmw_install.py", LmwInstallMd5);
             FxBoundsDb = CopyChecked(Path.Combine(MineRoot, "h2v_scenery_bounds.db"), "h2v_scenery_bounds.db", null);
-            if (!SafeFs.Md5File(FxBoundsDb).StartsWith("6814f29a", StringComparison.Ordinal))
+            const string dbMd5 = H2GpuLightmapper.Core.Preflight.PreflightChecks.BoundsDbMd5;      // 1.7.8: edcb2c26 (was 6814f29a)
+            if (!SafeFs.Md5File(FxBoundsDb).StartsWith(dbMd5, StringComparison.Ordinal))
             {
                 // SF1 2026-10-20: the live H2EK's database has been extended by the scenery scanner (it is no longer the shipped
                 // 6814f29a); the tests need the SHIPPED bytes, which the payload staging keeps (read-only copy of that file)
                 string shipped = Path.Combine(Project, "build", "s19", "stage", "inst", "standalone", "h2v_scenery_bounds.db");
                 string bd = Environment.GetEnvironmentVariable("H2LM_BUILD_DIR");      // 1.7.0: the build under test carries the shipped file when build\s19 holds only the small records
                 if (!File.Exists(shipped) && !string.IsNullOrEmpty(bd)) shipped = Path.Combine(bd, "stage", "inst", "standalone", "h2v_scenery_bounds.db");
-                if (File.Exists(shipped) && SafeFs.Md5File(shipped).StartsWith("6814f29a", StringComparison.Ordinal))
+                if ((!File.Exists(shipped) || !SafeFs.Md5File(shipped).StartsWith(dbMd5, StringComparison.Ordinal)))      // 1.7.8: the payload's source file itself
+                    shipped = Path.Combine(Project, "tools", "payload", "data", "h2v_scenery_bounds.db");
+                if (File.Exists(shipped) && SafeFs.Md5File(shipped).StartsWith(dbMd5, StringComparison.Ordinal))
                 {
                     File.Delete(FxBoundsDb);
                     File.Copy(shipped, FxBoundsDb);
                 }
             }
-            if (!SafeFs.Md5File(FxBoundsDb).StartsWith("6814f29a", StringComparison.Ordinal)) throw new InvalidOperationException("the bounds DB fixture is not 6814f29a");
+            if (!SafeFs.Md5File(FxBoundsDb).StartsWith(dbMd5, StringComparison.Ordinal)) throw new InvalidOperationException("the bounds DB fixture is not " + dbMd5);
             string gc = Path.Combine(Project, @"build\gpucheck\gpucheck.exe");
             if (File.Exists(gc)) FxGpuCheck = CopyChecked(gc, "gpucheck.exe", null);
             string gcDir = Path.Combine(Project, @"build\gpucheck");

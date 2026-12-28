@@ -113,6 +113,7 @@ namespace H2GpuLightmapper.DllSlots.Tests
                     T("layout: promoted-production layout (b2370477) is discovered, pinned, and a patch changes only slot bytes", Layout_PromotedProduction),
                     T("layout: promoted 0.6.4 layouts (d6147fce / 5c6aeea9) are discovered, pinned, and a patch changes only slot bytes", Layout_Promoted064),
                     T("layout: promoted 0.6.9 skeleton layout (56b774df) is discovered, pinned, and a patch changes only slot bytes", Layout_Promoted069),
+                    T("layout: 1.7.8 layouts (1425c9d1 / 8acc4473 / aba24326) are discovered, pinned, and a patch changes only slot bytes", Layout_V178),
                     T("layout: no relocated pointer targets a slot interior", Layout_NoInteriorPointers),
                     T("patch: ProdRoot base is a no-op (aaf10a0f / f0fb73ac unchanged)", Patch_ProdRoot_IsNoOp),
                     T("patch: Steam G:\\...\\H2EK fits and changes only slot bytes", Patch_SteamH2EK_Fits),
@@ -241,6 +242,31 @@ namespace H2GpuLightmapper.DllSlots.Tests
             Assert.True(DllSlotPatcher.Repristine(r.Bytes, c.Layout).SequenceEqual(c.Bytes), "repristine == input");
             var same = DllSlotPatcher.PatchDetailed(c.Bytes, MineWork + "\\", null, Cp1252);
             Assert.Eq(c.Md5, DllSlotPatcher.Md5Hex(same.Bytes), "the ProdRoot base is a no-op for the 0.6.9 skeleton DLL too");
+        }
+
+        // 1.7.8: H2LM_TEST_GLW_V178 = the engine tree of the build (holds engine_v373 and _research\ao\dev_AO20; read only)
+        private static void Layout_V178()
+        {
+            string glw = Environment.GetEnvironmentVariable("H2LM_TEST_GLW_V178");
+            if (string.IsNullOrEmpty(glw)) throw new TestSkip("no H2LM_TEST_GLW_V178 (the 1.7.8 engine tree)");
+            const string v014 = @"v014-inject-estimator\gpulm_estimator.dll", v043 = @"v043-tagwriter\dll\gpulm_estimator.dll";
+            foreach (var c in new[] { new { File = @"engine_v373\" + v014, Layout = KnownSlotLayouts.ProductionV178 },
+                                      new { File = @"engine_v373\" + v043, Layout = KnownSlotLayouts.SkeletonV178 },
+                                      new { File = @"_research\ao\dev_AO20\" + v014, Layout = KnownSlotLayouts.ProductionV178 },
+                                      new { File = @"_research\ao\dev_AO20\" + v043, Layout = KnownSlotLayouts.SkeletonAoV178 } })
+            {
+                byte[] b = File.ReadAllBytes(Path.Combine(glw, c.File));
+                Assert.Eq(c.Layout.PristineMd5, DllSlotPatcher.Md5Hex(b), "md5 of " + c.File);
+                var d = DllSlotPatcher.DiscoverLayout(b);
+                Assert.True(d.SameSlotsAs(c.Layout), "discovered " + d + " vs known " + c.Layout);
+                Assert.Eq((long)b.Length, c.Layout.FileSize, "size");
+                Assert.True(ReferenceEquals(c.Layout, DllSlotPatcher.ResolveLayout(b)), "ResolveLayout returns the pinned known layout");
+                Assert.True(DllSlotPatcher.VerifyLayoutAgainstImage(b, c.Layout).All(x => x >= 1), "every slot start is referenced");
+                var r = DllSlotPatcher.PatchDetailed(b, SteamBase, null, Cp1252);
+                int n = AssertDiffOnlyInSlots(b, r.Bytes, c.Layout);
+                Assert.True(n > 0 && n <= 2 * 61, "changed " + n + " bytes");
+                Assert.True(DllSlotPatcher.Repristine(r.Bytes, c.Layout).SequenceEqual(b), "repristine == input");
+            }
         }
 
         private static void Layout_Promoted064()

@@ -1,0 +1,17 @@
+# title: U2d 1.7.7 lmw_tagio.py faster tag writing (same output bytes)
+# source: engine_v373/v043-tagwriter/lmw_tagio.py
+# base-md5: 14b952eb30df14099dc3c4ea7d5f7e6d
+# result-md5: 5fee07f968506d9ddca0357288f504b2
+--- a/engine_v373/v043-tagwriter/lmw_tagio.py
++++ b/engine_v373/v043-tagwriter/lmw_tagio.py
+@@ -377,6 +377,10 @@
+             self.short[path] = (esz, size)
+         base = pos + 16
+         pos = base + cnt * esz
++        if (cnt > 1 and elim is None and not any(f[1] in CHILD_TYPES for f in lay)
++                and (self.fields is None or (self.fmode == 2 and '.lighting environments*[' not in path + '['
++                                             and base >= self._root_end))):
++            return pos          # no element owns child bytes and none of their fields is recorded
+         for k in range(cnt):
+             pos = self._children(pos, base + k * esz, fv, '%s[%d]' % (path, k), elim)
+         return pos

@@ -57,6 +57,66 @@ def secwords_ok(w):
             and srt <= tris and cls2 <= 2 and flags <= 7)
 
 
+_EXACT = None                                          # None = not tried, False = unavailable, else (tagdefs, rm_held, field sets)
+
+
+def _exact_modules():
+    """the tags-only chain's tag walker (it upgrades old render_model layouts the way the tool does on load): INST\\tagchain next to
+    INST\\standalone, the source tree's src\\tagchain, or H2_TAGCHAIN_DIR"""
+    global _EXACT
+    if _EXACT is None:
+        here = os.path.dirname(os.path.abspath(__file__))
+        for base in (os.environ.get('H2_TAGCHAIN_DIR'), os.path.join(here, '..', 'tagchain'), os.path.join(here, '..', 'src', 'tagchain')):
+            if base and os.path.isfile(os.path.join(base, 'proto', 'tagdefs.py')):
+                base = os.path.abspath(base)
+                sys.path += [os.path.join(base, 'proto'), os.path.join(base, 'tagwriter')]
+                try:
+                    import tagdefs
+                    import rm_held
+                    _EXACT = (tagdefs, rm_held, tagdefs.defs())
+                except Exception as e:                 # noqa: BLE001
+                    print(f"note: the exact render_model parser is unavailable ({type(e).__name__}: {e}); old layouts stay unparsed")
+                    _EXACT = False
+                break
+        else:
+            _EXACT = False
+            print("note: tagchain not found; old render_model layouts stay unparsed")
+    return _EXACT or None
+
+
+def parse_render_model_exact(d):
+    """same result form as parse_render_model, read through the chain's tag walker (every section's own compression element, the
+    bound the tool compresses with). None when unavailable or the tag does not parse."""
+    m = _exact_modules()
+    if m is None:
+        return None
+    tagdefs, rm_held, D = m
+    try:
+        R = tagdefs.Walk(d, 'mode', D)
+        sb = R.block('root[0].sections')
+        out = []
+        for s in range(sb.count):
+            w = struct.unpack_from('<14H', R.d, sb.data + s * sb.esize)
+            pre = 'root[0].sections[%d].section data[0].section' % s
+            st, p0 = 0, None
+            if R.count('root[0].sections[%d].section data' % s) and R.has(pre + '.parts'):
+                pb = R.block(pre + '.parts')
+                st = sum(struct.unpack_from('<H', R.d, pb.data + i * pb.esize + 8)[0] for i in range(pb.count))
+                if pb.count:
+                    box = struct.unpack_from('<6f', R.d, pb.data + 0x30)
+                    if all(abs(x) < 1e5 for x in box):
+                        p0 = tuple(round(x, 6) for x in box)
+            el, cflags, sflags = rm_held.section_element(R, s)
+            comp = (bool(w[13] & 1) and not (sflags & 1) and el is not None and all(-1e5 < x < 1e5 for x in el[:6])
+                    and el[0] <= el[1] and el[2] <= el[3] and el[4] <= el[5])
+            if comp and not st:
+                comp = False
+            out.append(dict(w=tuple(w), st=st, b=tuple(round(x, 6) for x in el[:6]) if comp else None, comp=comp, p0=p0))
+        return out
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
 def parse_render_model(d):
     """-> (sections, status). sections = [dict(w=words14, st=striptot, b=bound6|None, p0=part0box6|None, comp=bool)], one per
     section; comp=False = position not compressed (b is None). Same bound rules as generate_scenery_bounds_db.py (per-section
@@ -76,8 +136,9 @@ def parse_render_model(d):
             if all(secwords_ok(w) for w in ws):
                 sec = (pos, count, ws)
                 break
-    if not sec:
-        return [], 'nosec'
+    if not sec:                                        # an old tag layout (100-byte sections etc.)
+        exact = parse_render_model_exact(d)
+        return (exact, 'ok') if exact is not None else ([], 'nosec')
     spos, scount, swords = sec
     root = None
     for (pos, count, esz) in blocks:
@@ -111,6 +172,10 @@ def parse_render_model(d):
                 segok = False
     if j != scount:
         segok = False
+    if not segok:                                      # parts blocks did not segment into the sections: the heuristic bounds are wrong
+        exact = parse_render_model_exact(d)
+        if exact is not None:
+            return exact, 'ok'
     out = []
     for k, w in enumerate(swords):
         comp = bool(w[13] & 1)

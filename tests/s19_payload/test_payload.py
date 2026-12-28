@@ -65,7 +65,7 @@ EXPECT_PATCHED = {
     '_research/ao/ao_seamfix.py': ('93c2fe8c5ce812358b58b7c2073da030', '94e85d76a4acc7abda904fab5caab8cb'),   # 0.6.12b: + the dense neighbour table (7b239011 before);   # N4 (A1 re-make: + stacked-layer rule)
     '_research/ao/ao_denoise.py': ('5da70c2fe14fbb2decd78ce8902b418a', '70522fac1d61f372e6c5af358592e7cf'),   # N4 (A1: ao_denoise.bilateral_raw without scipy)
     # U2 (2026-10-15): the three lmw_tagio.py walkers read SHORT block elements as tool_fast does (patches/tagio/series_tagio.json)
-    'engine_v373/v043-tagwriter/lmw_tagio.py': ('a0326b65fcf81d9432690ec90931e523', '14b952eb30df14099dc3c4ea7d5f7e6d'),   # 0.6.9: dev_TW's writer file + U2b (1.6.0: + U2c 41_01 -> 14b952eb) (U2 = 52dc580e -> b79b25cf no longer applies)
+    'engine_v373/v043-tagwriter/lmw_tagio.py': ('a0326b65fcf81d9432690ec90931e523', '5fee07f968506d9ddca0357288f504b2'),   # 1.7.8: + U2d (faster writer, 14b952eb -> 5fee07f9); 0.6.9: dev_TW's writer file + U2b (1.6.0: + U2c 41_01 -> 14b952eb) (U2 = 52dc580e -> b79b25cf no longer applies)
     '_research/ao/dev_AO/v043-tagwriter/lmw_tagio.py': ('52dc580ef26eaf26e370f03470c14804', 'df4a6ccc60a3d31880830850b323a0d5'),   # production source dev_AO2
     'v043-tagwriter/lmw_tagio.py': ('e8aeb703b786b8c995297834abdc73f6', '79673a03383cd0ab9cdfd371dc76598c'),
 }
@@ -236,7 +236,8 @@ def t_inst_equals_production():
             check(f['md5'] == L.md5_file(r['source']) == f.get('sourceMd5'), '%s != production %s' % (p, r['source']))
             n_prod += 1
     bdb = [f for f in c['files'] if f['path'] == 'standalone/h2v_scenery_bounds.db'][0]
-    check(bdb['md5'] == '6814f29a8210aaa3871b68e8ea659c93' == L.md5_file(os.path.join(PROJ, 'tools', 'payload', 'data', 'h2v_scenery_bounds.db')), 'bounds DB (W1: the project copy of the Osoyoos original; the live file is extended by the scanner)')
+    check(bdb['md5'] == 'edcb2c26572775c6266ac8687c0cb163' ==      # 1.7.8: 6814f29a + the named stock lines (tests/rel178/make_bounds_db.py)
+ L.md5_file(os.path.join(PROJ, 'tools', 'payload', 'data', 'h2v_scenery_bounds.db')), 'bounds DB (W1: the project copy of the Osoyoos original; the live file is extended by the scanner)')
     # the production fullgpu.exe is copied by its CURRENT md5 (no pin): equal to production now
     fg = [f for f in c['files'] if f['path'] == 'engine_v373/v041-fullgpu/fullgpu.exe'][0]
     check(fg['md5'] == L.md5_file(os.path.join(GLW, 'engine_v373', 'v041-fullgpu', 'fullgpu.exe')), 'fullgpu')
@@ -279,9 +280,9 @@ def t_roles_layout():
     slots = sorted(p for p, f in paths.items() if 'dllslot' in f.get('role', '').split(','))
     nslot = 6 if custom_shipped() else 4          # engine_custom/ adds its own pair (the same two pristine builds)
     check(len(slots) == nslot and all(p.endswith('gpulm_estimator.dll') for p in slots), 'dllslot %s' % slots)
-    want_slots = ['d6147fce6e3979a37178d2e14d092227', '56b774df2fce703a9a63da793aab7c8c', 'd6147fce6e3979a37178d2e14d092227', '5c6aeea9d1ffbaaaa6351d7ba5e77360']      # 0.6.9: engine v014 + the NEW fast-NeuQuant skeleton DLL, the AO engine's 0.6.4 pair
+    want_slots = ['1425c9d112881ebbe9934ea6ff102c34', '8acc4473dc45530ddad2deb0be33566f', '1425c9d112881ebbe9934ea6ff102c34', 'aba24326c4b53711a1e710abe6c4c900']      # 1.7.8: the placed-light fixes (were d6147fce / 56b774df / d6147fce / 5c6aeea9). 0.6.9: engine v014 + the NEW fast-NeuQuant skeleton DLL, the AO engine's 0.6.4 pair
     if nslot == 6:
-        want_slots += ['d6147fce6e3979a37178d2e14d092227', '56b774df2fce703a9a63da793aab7c8c']
+        want_slots += ['1425c9d112881ebbe9934ea6ff102c34', '8acc4473dc45530ddad2deb0be33566f']
     check(sorted(paths[p]['md5'] for p in slots) == sorted(want_slots),   # W3 2026-10-21: the 0.6.4 estimator DLLs (W1: b2370477 / f0fb73ac; was aaf10a0f)
           'slot md5s')
     roles = lambda r: [p for p, f in paths.items() if r in f.get('role', '').split(',')]

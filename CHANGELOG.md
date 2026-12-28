@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.7.8 (2026-12-28)
+
+Exe SHA-256 `4ebd0fe1c56f14a6201d77d57468a3f3a794be2c168bc3030a6abc31a76c58c5` (28,582,912 bytes).
+
+Faster bakes, and scenery and placed lights fixed. **Lightmaps change slightly compared with 1.7.6; maps with affected scenery change visibly.**
+(1.7.7 was an internal build; its changes are in this release.)
+
+- **Bakes are faster.** Whole bake, Super quality, on our test PC (RTX 4090), the better of two runs each:
+
+  | level | 1.7.6 | 1.7.8 |
+  |---|---|---|
+  | headlong | 2 min 58 s | 2 min 14 s |
+  | 08a (delta control room) | 4 min 15 s | 2 min 31 s |
+  | 03a (earthcity_1) | 3 min 32 s | 2 min 24 s |
+  | cyclotron | 1 min 50 s | 1 min 24 s |
+
+  Bakes without ray tracing cores, and responsive mode, are faster too.
+- **Responsive mode gives the same lightmap as normal mode.** In 1.7.6 a bake made in responsive mode could differ from a normal one.
+  If a map was last baked in responsive mode, bake it again.
+- **Scenery textures are read at the right spot.** The original tool squeezes the texture coordinates of scenery into a fixed range when
+  it lights it, so it reads the wrong part of the texture; the game does not. The scenery fix now uses the model's own coordinates.
+  This changes how brightly glowing scenery lights its surroundings, the shadows of see-through scenery such as leaves and fences, and
+  the colour of light that bounces off scenery. (It departs from the unfixed original tool on purpose, like the rest of the scenery fix.)
+- **Old scenery models get the right size.** Models saved in an older tag layout (some trees, kelp and saplings among them) could be
+  read with another part's size. The scanner now reads those layouts, and the scenery database that ships with the app covers the stock
+  ones.
+- **Glowing scenery that is placed scaled** now gives off light at the size it is placed, not at its original size.
+- **Placed lights:**
+  - A light whose illumination is switched off in its tag, or whose gel is a cube map, no longer stops the bake.
+  - Spot lights with a zero, negative or over-wide field of view, and lights with a negative bounding radius, are now treated as the
+    original tool treats them. No stock level we tested uses such values, so stock lights are unchanged.
+- **RT bakes change very slightly, closer to the CPU.** Bakes that use the ray tracing cores now round one step the way the original tool
+  does.
+- **A bake no longer stops now and then with "belongs to ANOTHER capture".** The bake could read two small files at the very moment the
+  app was updating them, and refuse a good bake. It now reads them again.
+- **Still open.** Scenery larger than 100 world units across is still lit as the original tool lights it. A placed light with a negative
+  height stretch, or a pyramid light with a zero field of view, still stops the bake with an error, as in 1.7.6.
+- **Checks.** With the scenery and placed-light fixes switched off, 1.7.8 gives the same lightmap tags as 1.7.6 (with the RT rounding fix added to
+  1.7.6 for the comparison): on six levels with ray tracing cores and two without, and on one level with a simulated 4 GB card. Responsive mode gives
+  the same lightmap as normal mode (headlong and 08a). Against lightmaps made by the original CPU tool, headlong scores 99.73% and cyclotron
+  99.72%, as before. On a stock campaign level with affected scenery (derelict), the average difference from the CPU tool with the same scenery fix
+  is about a quarter smaller than without the new scenery changes. Draft, Low, Super, Custom, ambient occlusion and light probe bakes were run.
+  One sandbox extraction test (T0/T1) failed on a leftover of earlier runs on the test PC, not on the code, as for 1.7.6. All of this was
+  on one PC with an RTX 4090; no real 4 GB card was tested.
+- **First start.** 1.7.8 unpacks its own engine folder (`GPU Work\_runtime\1.7.8-b5c9dbc6`) once, about 175 MB per H2EK; the 1.7.6 folder next to it can be deleted.
+
 ## 1.7.6 (2026-12-27)
 
 Exe SHA-256 `65807892f80198d162731c3b732eba4d86dd88ba25024e537123eaea613c4ea7` (29,483,520 bytes).

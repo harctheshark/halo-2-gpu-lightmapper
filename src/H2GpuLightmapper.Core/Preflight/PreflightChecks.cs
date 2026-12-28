@@ -108,7 +108,7 @@ namespace H2GpuLightmapper.Core.Preflight
     public static class PreflightChecks
     {
         public const string BoundsDbName = "h2v_scenery_bounds.db";
-        public const string BoundsDbMd5 = "6814f29a";   // the Osoyoos project's (md5 prefix); the payload ships this copy
+        public const string BoundsDbMd5 = "edcb2c26";   // md5 prefix of the copy the payload ships (1.7.8: the Osoyoos project's database plus named entries for the stock models)
 
         /// <summary>Characters refused anywhere in ROOT / WORK (beyond non-ASCII): '{' '}' break gpu_bake's -f format strings,
         /// '[' ']' are PowerShell wildcards in every -Path / Test-Path call gpu_bake makes.</summary>

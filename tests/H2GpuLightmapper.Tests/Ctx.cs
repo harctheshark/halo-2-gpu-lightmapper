@@ -47,8 +47,8 @@ namespace H2GpuLightmapper.Tests
     {
         public const string LmwInstallMd5 = "4608af880327453b6e07844d6e7e95b9";
         public const string TagIoMd5 = "e8aeb703b786b8c995297834abdc73f6";
-        public const string ProdDllMd5 = "d6147fce6e3979a37178d2e14d092227";      // W3 2026-10-21: the 0.6.4-promoted engine_v373 DLL (W1: b2370477, was aaf10a0f)
-        public const string SkelDllMd5 = "56b774df2fce703a9a63da793aab7c8c";      // 0.6.9: engine_v374 skeleton-mode DLL with the fast NeuQuant (was 5c6aeea9 in 0.6.4-0.6.8)
+        public const string ProdDllMd5 = "1425c9d112881ebbe9934ea6ff102c34";      // 1.7.8: placed-light fixes (was d6147fce). W3 2026-10-21: the 0.6.4-promoted engine_v373 DLL (W1: b2370477, was aaf10a0f)
+        public const string SkelDllMd5 = "8acc4473dc45530ddad2deb0be33566f";      // 1.7.8: placed-light fixes (was 56b774df). 0.6.9: engine_v374 skeleton-mode DLL with the fast NeuQuant (was 5c6aeea9 in 0.6.4-0.6.8)
 
         public string Project, Exe, PyDir, MineRoot, FixturesDir, SandboxParent, ShortParent;
         public bool Keep;
