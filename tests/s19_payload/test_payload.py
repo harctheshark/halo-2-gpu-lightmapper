@@ -73,7 +73,7 @@ EXPECT_BUILT = {'osoyoos/osoy_launch.exe': 'e2dba7afcaf6967a900ade1d59d01f5d',
                 # 0.6.8 RC (P16): the tool loader built from the unchanged inject.cpp (build	oolloaderuild_toolloader.json, reproducible)
                 'v014-inject-estimator/H2GpuLightmapper.ToolLoader.exe': '43872d6bd93b3e891bca7f2f8908dd8c',
                 # 0.6.9: the native tag-writer helper built from tw_native.cpp with VERSIONINFO + asInvoker manifest (build/twnative/build_twnative.json, reproducible)
-                'engine_v373/v043-tagwriter/bin/tw_native.exe': '2d54c5de1eee23026f62f2dd84a25b1e'}   # 0.6.11: rebuilt from engine_v377's tw_native.cpp (73c6c598, tier-1-only instance lookup); 0.6.9 / 0.6.10: 6178da9a
+                'engine_v373/v043-tagwriter/bin/tw_native.exe': '2470d49ec80d341eedc7e1131992a4dc'}   # 1.7.9: vertex-lit directions pooled over shared open edges (was 2d54c5de); 0.6.11: rebuilt from engine_v377's tw_native.cpp (73c6c598, tier-1-only instance lookup); 0.6.9 / 0.6.10: 6178da9a
 EXPECT_NEW = {'_research/ao/ao_ballgrid.py': '1ef5e617bfd2ab11d3366e018a0259e6', 'standalone/sh_stage.py': None,
               'standalone/farm_products.json': 'PROJ:src/standalone/farm_products.json',
               '_research/ao/ao_existing.py': 'PROJ:src/standalone/ao_existing.py',

@@ -72,7 +72,7 @@
    {"to": "engine_v373/v043-tagwriter/bin/tw_native.exe", "from": "PROJ:build/twnative/tw_native.exe", "role": "built:TW069", "label": "0.6.9 native tag-writer helper",
     "record": "PROJ:build/twnative/build_twnative.json", "record_key": "twnative", "source": "PROJ:native/twnative/tw_native.cpp",
     "replaces": "GLW:engine_v373/v043-tagwriter/bin/tw_native.exe",
-    "comment": "0.6.9: the tag writer's native helper (vertex-lit buckets, direction tables). Built from tw_native.cpp unchanged (dev_TW's, md5 4abcc016), x64, same /O2 /fp:strict flags, with VERSIONINFO + an asInvoker manifest and /Brepro like the tool loader; the dev build in the engine folder (no resources) is only the functional reference. lmw_native.py reaches it as bin/tw_native.exe.",
+    "comment": "0.6.9: the tag writer's native helper (vertex-lit buckets, direction tables). Built from native/twnative/tw_native.cpp (1.7.9: + the TWV2 job that lmw_native.py sends), x64, same /O2 /fp:strict flags, with VERSIONINFO + an asInvoker manifest and /Brepro like the tool loader; the dev build in the engine folder (no resources) is only the functional reference. lmw_native.py reaches it as bin/tw_native.exe.",
     "rebuild": "py -I -B native/twnative/build_twnative.py (reproducible /Brepro, built twice)"},
    {"to": "v014-inject-estimator/H2GpuLightmapper.ToolLoader.exe", "from": "PROJ:build/toolloader/H2GpuLightmapper.ToolLoader.exe", "role": "built:P16", "label": "0.6.8 tool loader",
     "record": "PROJ:build/toolloader/build_toolloader.json", "record_key": "toolloader", "source": "PROJ:native/toolloader/inject.cpp",
@@ -99,7 +99,7 @@
    {"to": "standalone/farm_products.json", "from": "PROJ:src/standalone/farm_products.json", "role": "new:D068", "label": "0.6.8 bounded temp (the farm slim list)",
     "comment": "the engine-owned list of a farm's phase-3/4 products the shell deletes after a bake when it keeps the capture (TempJanitor / FarmProducts); without it the shell never keeps a farm"},
    {"to": "_research/ao/ao_existing.py", "from": "PROJ:src/standalone/ao_existing.py", "role": "new:AOX", "label": "0.6.8 xc8 (AO only)",
-    "comment": "AO only: adds the full bake's ambient occlusion to the lightmap that is already installed (no lighting is baked). Ships beside gpu_ao.py (it imports gpu_ao's apply unchanged) and uses the tag writer of the dev_AO engine group (decode / P8 / validate)."},
+    "comment": "AO only: adds the full bake's ambient occlusion to the lightmap that is already installed (no lighting is baked). Ships beside gpu_ao.py (it imports gpu_ao's apply unchanged) and, since 1.7.9, the main tag writer in engine_v373 (decode / P8 / validate; before: the dev_AO engine group's older copy)."},
    {"to": "standalone/seam_stitch.py", "from": "PROJ:src/standalone/seam_stitch.py", "role": "new:SST", "label": "1.5 (Seam stitch only, EXPERIMENTAL)",
     "comment": "Seam stitch only: stitches the seams of the lightmap that is already installed (no capture, no GPU; only the RGB of texels next to seams changes, in both bitmaps). Uses the tag writer of the engine group the bake would run (lmw_stitch.py, lmw_validate.py)."},
    {"to": "standalone/scan_scenery_bounds.py", "from": "PROJ:tools/scan_scenery_bounds.py", "role": "new:SF1", "label": "SF1 (Scenery Fix Dependencies scanner)",
@@ -116,9 +116,9 @@
     "expect_md5": "edcb2c26572775c6266ac8687c0cb163",
     "comment": "1.7.8: 6814f29a (below) + the named lines of the stock H2EK render models, made by tests/rel178/make_bounds_db.py (proof tests/rel178/bounds_db.json). Before: copied into ROOT by the shell only if ROOT has none (never overwritten). W1 2026-10-20: the source is now a project copy (tools/payload/data, md5 6814f29a = the Osoyoos original, the first timestamped backup the scenery scanner made of the live file): the live H2ROOT:h2v_scenery_bounds.db is now extended by the scanner (53767e0b) and must not be what ships"}
   ],
-  "ao_engine": {"group": "dev_AO", "proof": "PROJ:tests/rel178/AO_ENGINE_PROOF_178.json",
+  "ao_engine": {"group": "dev_AO", "proof": "PROJ:tests/rel179/AO_ENGINE_PROOF_179.json",
    "comment": "stage_engine.check_ao_engine: features.ao is enabled only when this group's v041-fullgpu + v015-direct kernel files equal engine_v373's AND the proof (written by tests/v1_ao_engine/write_proof.py after the static check, the keyed-identical stage-only bake and the deterministic AO trace passed) names the AO fullgpu.exe, production fullgpu.exe and both gather.cpp md5s on disk now"},
-  "probes_gate": {"proof": "PROJ:tests/rel178/T4_PROOF_178.json",
+  "probes_gate": {"proof": "PROJ:tests/rel179/T4_PROOF_179.json",
    "comment": "V5 gate T4 (stage_engine.check_probes): features.probes (Standard on a probe BSP, Lightprobes only) is enabled only when the T4 proof (written by tests/t4/write_proof.py after Standard super on triplicate scored >= 99.53% SH light vs the CPU super cubes, the lightmap stage was md5-equal to a Lightmap Only run, sh_stage refused a corrupted non-SH byte and Lightprobes only installed into a scratch copy) names the md5 on disk now of every file below (the sources the probe path's INST copies come from; gpu_bake.ps1 / gpu_lightprobes.py are the P1-P3 / P5 bases, their patched results are pinned by the series; U1 2026-10-15: production gpu_bake.ps1 now IS the upstreamed series, so its entry is checked against the pre-upstream base that stage_series verified production was built from; U2 2026-10-15: the two lmw_tagio.py entries are the U2 bases, their patched results are pinned by series_tagio -- U2 changes nothing for equal-size elements, proven by tests/u2_stock_decorators: all 775 production-root scnr / sbsp / ltmp / lightmap bitmaps that walked before walk to identical records (10 more stock-layout scenarios now walk), and the cyclotron / headlong re-stages are byte-identical)",
    "files": {"engine_v373/gpu_bake.ps1": "GLW:engine_v373/gpu_bake.ps1",
              "engine_v373/v041-fullgpu/fullgpu.exe": "GLW:engine_v373/v041-fullgpu/fullgpu.exe",
@@ -148,7 +148,7 @@
    "comment": "OPTIONAL engine_custom/ = engine_v373 with the N3 guarded fullgpu. Shipped ONLY with --with-custom-engine AND a LATEST.json whose gpu_identity_proof starts with PASS (gate T3a) and whose production_fullgpu_md5 is the current production fullgpu.",
    "latest": "PROJ:build/fullgpu_guard_069/LATEST.json",
    "mode": "production_is_guarded",
-   "record": "PROJ:tests/rel178/CUSTOM_ENGINE_178.json",
+   "record": "PROJ:tests/rel179/CUSTOM_ENGINE_179.json",
    "mode_comment": "1.6.0: the 41_06 production fullgpu pair IS the N3 guarded build (its gather.cpp carries the guard edits), so engine_custom is a byte copy of engine_v373; the record names the md5s and the identity proof (see stage_engine._stage_custom_guarded_production). The latest key is the 1.5.1 route (a separately built guard), unused in this mode."
   }
  },

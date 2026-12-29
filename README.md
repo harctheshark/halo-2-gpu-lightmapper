@@ -8,7 +8,7 @@ Python or other runtime to install, and no PowerShell.
 > is not affiliated with or endorsed by them. See [Credits and thanks](#credits-and-thanks) and
 > [Transparency](#transparency-this-project-was-vibecoded).
 
-**Release status: release 1.7.8** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
+**Release status: release 1.7.9** (what changed in each version: [CHANGELOG.md](CHANGELOG.md)). It is validated on one PC (an RTX 4090 with 24 GB), on the author's own H2EK and on
 the unmodified tags of a Steam H2EK. It is not code-signed and has not been run on a clean Windows install. Read
 [Known issues](#known-issues-fix-in-progress) and [Limits](#limits) before you bake a big map. What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -87,7 +87,8 @@ the unmodified tags of a Steam H2EK. It is not code-signed and has not been run 
   switches to Compatibility mode (DF64) by itself (new in 0.6.4, experimental).
 - **Hard to time out.** The default path asks the GPU for small, measured pieces of work (photons that can pause and resume, tiny
   first submissions, an immediate shrink after an overshoot), so Windows' 2-second GPU timeout is much harder to hit (new in
-  0.6.5; written after a Snapdragon / Adreno laptop lost the GPU, not yet tried on one).
+  0.6.5; written after a Snapdragon / Adreno laptop lost the GPU, not yet tried on one). Since 1.7.9 the sunlight step follows the
+  speed of your card too.
 - **Ambient occlusion** (optional, off by default): a GPU AO pass for an extra artistic look. It is *not* CPU-faithful.
 - **Capture reuse.** Skip the slow `tool_fast` capture step when you re-bake the same map.
 - **Custom scenery just works.** The scenery fix needs each scenery model's compression bounds. Before every bake the app scans
@@ -143,7 +144,7 @@ Whole-bake times through the app, Super quality, fresh capture, RTX 4090, nothin
 | earthcity_1 | 591 s | 302-343 s |
 
 Other examples on the same GPU (Super, before 0.6.9): mainmenu about 10 minutes. These are measurements from
-one PC. Another GPU will be slower or faster; a card much slower than an RTX 4090 has not been tried (see
+one PC. Another GPU will be slower or faster; no full bake has been timed on a slower card (see
 [Known issues](#known-issues-fix-in-progress)).
 
 ## Requirements
@@ -391,19 +392,19 @@ Measurements come from one RTX 4090 PC; anything about other hardware is extrapo
 | Video memory | 24 GB held every tested map. The engine reads the card's dedicated memory and sizes the bake's parts and largest buffers to fit, keeping 1.5 GiB free for Windows and your desktop (0.6.10; it was 1 GiB). Since 0.6.10 the photon lattice pass needs about 2-3.5 GiB at Super (it used to need 6-14 GB). With a pretend 8 GB card the most video memory a whole Super bake used was 4.7-5.7 GiB (cyclotron, headlong, earthcity_1, mainmenu; 3.3-3.9 GiB with a pretend 6 GB card), with the same lightmap as on 24 GB. Custom quality above what the card holds is refused before the bake starts. Not tested on a real 6, 8 or 12 GB card. | SOFT, not tested on a real card below 24 GB |
 | Ray tracing | Used automatically on GPUs with RT cores (0.6.9); tested only on an RTX 4090. Other GPUs bake the old way. No setting turns it off. | SOFT |
 | Bake time | Super: 22 s to 17.4 min on the tested maps (RTX 4090). | SOFT |
-| GPU timeout (TDR) | Every long GPU step is paced by measured time and starts with a tiny submission. Since 0.6.5 the photons of the sky chain, the exact sun and the photon cast are resumable (the smallest unit is one trace, not one photon), the photon lattice is resumable (0.6.4), and the exact-sun batch size no longer reads only the dedicated memory of an integrated GPU. None of the tested bakes on the RTX 4090 printed the 1.5 s warning. A GPU much slower than an RTX 4090, or one with shared memory, has not been tried. | SOFT |
+| GPU timeout (TDR) | Every long GPU step is paced by measured time and starts with a tiny submission. Since 0.6.5 the photons of the sky chain, the exact sun and the photon cast are resumable (the smallest unit is one trace, not one photon), the photon lattice is resumable (0.6.4), and the exact-sun batch size no longer reads only the dedicated memory of an integrated GPU. None of the tested bakes on the RTX 4090 printed the 1.5 s warning. Since 1.7.9 the sunlight, surface light and AO steps follow the speed of the card too; the heaviest steps of 08a were run on a slow GPU with shared memory (AMD processor graphics). | SOFT |
 
 ## Known issues (fix in progress)
 
 These are open problems in this build.
 
-1. **GPU-timeout risk (TDR), reduced much further in 0.6.5, not removed, and not tried on the PC that triggered it.** The photon cast,
-   the light-probe trace, the sky chain and the gather are paced by measured time, the photon lattice is resumable (0.6.4), and 0.6.5
-   makes the photons of the sky chain, the exact sun and the photon cast resumable and starts every step with a tiny submission. It was
-   written after a Surface laptop (Snapdragon X2 Elite, Adreno X2-85, 2 s timeout) lost the GPU in the sky chain. **This build has not
-   been run on that PC or on any GPU other than an RTX 4090**, where nothing changes in the output and the 1.5 s warning never appeared.
-   A GPU much slower than a 4090, or a map much denser than the tested ones, has not been tried. If a bake fails with a GPU reset, the
-   app says so in plain words; "Keep PC responsive" helps.
+1. **GPU-timeout risk (TDR): should be fixed in 1.7.9, not confirmed on the cards that had it.** Windows resets a graphics card when one piece
+   of work takes longer than 2 seconds. All long GPU steps are paced by measured time, and since 1.7.9 the sunlight step, which could still
+   go over the limit on a slow card (a GTX 1650, for example), follows the speed of your card. The heaviest steps of 08a (delta control
+   room) stayed under 2 seconds in normal mode on a much slower chip, the graphics built into an AMD processor; in responsive mode two
+   steps there still went over. **It has not been tried on a GTX 1650 or on the
+   Surface laptop (Snapdragon X2 Elite, Adreno X2-85) that lost the GPU in an earlier version.** If a bake fails with a GPU reset,
+   the app says so in plain words; please report the level and your card.
 2. **Cards below 24 GB are tested only with a pretend card.** Since 0.6.10 the photon-lattice step needs about 2-3.5 GiB at Super
    (it used to need 6-14 GB) and the main pass is cut into parts that fit, with 1.5 GiB kept free for Windows. With a pretend 8 GB
    or 6 GB card on the RTX 4090 every tested map baked with the same lightmap, but no real 6, 8 or 12 GB card has run it. Still

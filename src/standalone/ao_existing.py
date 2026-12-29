@@ -135,8 +135,18 @@ class Mods:
     pass
 
 
+def writer_dir(engine):
+    """the folder of the tag writer modules.  1.7.9: the main tag writer (engine_v373 beside _research\\ao\\<AO engine>), the one that wrote the lightmap and
+    that gpu_ao's final stage uses; the AO engine's own copy is older (it refuses -0.0 vertices and the oldest render models).  Without it: the engine's own."""
+    own = os.path.join(os.path.abspath(engine), 'v043-tagwriter')
+    main_tw = os.path.abspath(os.path.join(os.path.abspath(engine), '..', '..', '..', 'engine_v373', 'v043-tagwriter'))
+    if os.path.isfile(os.path.join(main_tw, 'lm_tagwriter.py')) and os.path.isfile(os.path.join(main_tw, 'lmw_native.py')):
+        return main_tw
+    return own
+
+
 def load_mods(engine):
-    tw = os.path.join(os.path.abspath(engine), 'v043-tagwriter')
+    tw = writer_dir(engine)
     if not os.path.isfile(os.path.join(tw, 'lmw_tagio.py')):
         raise Refused('the engine folder %s has no tag writer (v043-tagwriter)' % engine)
     sys.path.insert(0, tw)

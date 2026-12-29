@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.7.9 (2026-12-29)
+
+Exe SHA-256 `a713dee63b622663a8c3c459e82c341fc3d38895d9e72d6979c9a49cf5f0cd26` (28,584,448 bytes).
+
+GPU resets on slow graphics cards should be fixed. **Lightmaps are the same as 1.7.8's, except for a small lighting-direction fix on some scenery.**
+
+- **Bakes should no longer be stopped by a GPU reset on slow cards.** Windows resets the graphics card when one piece of GPU work takes longer than
+  2 seconds. The size of those pieces was tuned on a fast card, and in the direct sunlight step some parts of a level cost up to 24 times
+  more than the parts next to them, so a slow card could suddenly go over the limit. The sunlight step now starts small, follows the speed of your card, and (except in
+  responsive mode) mixes expensive and cheap parts of the level. The ray-traced sunlight, the search for glowing surfaces and ambient
+  occlusion got the same kind of protection.
+  - **Not yet confirmed on the kind of card that had the problem** (a GTX 1650). We tested on a much slower chip, the graphics built into an
+    AMD processor, with the heaviest level we know (08a, delta control room): in normal mode every step of the sunlight, lights and glowing-surface stage stayed under 1.5 seconds
+    (1.7.8 needed 2 to 3 seconds for each of the sunlight steps we timed). In responsive mode, tested on part of the sunlight step only, nearly all
+    steps stayed under 2 seconds, but two did not (2.1 and 2.7 seconds), so a very slow GPU can still be reset there.
+    If that happens, try the bake with "Keep PC responsive" off.
+  - If a bake still stops with a GPU reset, please report the level, your graphics card and whether "Keep PC responsive" was on.
+- **Speed** on our test PC (RTX 4090) is the same as 1.7.8 in the bakes we timed, with one exception: without ray tracing cores, 08a takes about 10% longer
+  (3 min 18 s to 3 min 38 s). That is the price of the shorter steps.
+- **Light directions on some vertex-lit scenery** are now averaged over the same neighbouring vertices as in the original tool. Only the
+  direction data changes, not the colours or the lightmap pictures, and many levels have no affected scenery.
+- **"AO only" no longer refuses some good bakes.** It used an older copy of the tag writer, which stopped on some scenery (red alder
+  saplings, for example).
+- **Checks.** On three levels (cyclotron, headlong, 08a) with ray tracing, without it, and in responsive mode, the new GPU steps give the same lighting
+  data as 1.7.8. Through the app, Super bakes of four levels (two of them with light probes, one with ambient occlusion) give 1.7.8's lightmap tags, and
+  Draft and Low bakes give matching pictures. Custom quality was checked on cyclotron. Light probes score 99.79% against the original tool, as
+  before. In the test suite, two sandbox tests (T0/T1) fail because of a leftover folder on the test PC; both fail for 1.7.8 there too. All of
+  this was on one PC, with an RTX 4090 and the graphics built into its AMD processor; ray tracing and ambient occlusion were tested on the RTX 4090 only.
+- **First start.** 1.7.9 unpacks its own engine folder (`GPU Work\_runtime\1.7.9-01d28ff8`) once, about 175 MB per H2EK; the 1.7.8 folder next to it can be deleted.
+
 ## 1.7.8 (2026-12-28)
 
 Exe SHA-256 `4ebd0fe1c56f14a6201d77d57468a3f3a794be2c168bc3030a6abc31a76c58c5` (28,582,912 bytes).

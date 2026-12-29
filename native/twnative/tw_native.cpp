@@ -329,20 +329,24 @@ struct Serve {
 
 // job: 'TWV1', weld, nsec, ntask, WHITE, BLACK, KSCH; sections: nv, ntri, nv x 8 floats (pos3, V[17..21]), ntri*3 int32 (+pad to even count? no: 4-byte items);
 // tasks: sec, M[13], t, nw.   out: per task nw x 6 floats
+// 1.7.9: 'TWV2' = the same, each section followed by nv int32 direction-group ids (the vertex whose accumulator it uses); `weld` is then unused
 static int cmd_vlit(const char* servep, const char* jobp, const char* outp) {
     Serve sv; sv.load(servep);
     std::vector<u8> jb = readfile(jobp);
     Rd rd(jb);
     u32 mg = rd.u();
-    if (mg != 0x31565754u) { fprintf(stderr, "bad job magic\n"); return 2; }
+    const bool grouped = mg == 0x32565754u;
+    if (mg != 0x31565754u && !grouped) { fprintf(stderr, "bad job magic\n"); return 2; }
     u32 weld = rd.u(), nsec = rd.u(), ntask = rd.u();
     float WHITE = rd.f(), BLACK = rd.f(), KSCH = rd.f();
-    struct Sec { u32 nv, nt; const float* V; const i32* I; };
+    struct Sec { u32 nv, nt; const float* V; const i32* I; const i32* G; };
     std::vector<Sec> secs(nsec);
     for (u32 s = 0; s < nsec; s++) {
         secs[s].nv = rd.u(); secs[s].nt = rd.u();
         secs[s].V = rd.fp((size_t)secs[s].nv * 8);
         secs[s].I = (const i32*)rd.fp((size_t)secs[s].nt * 3);
+        secs[s].G = grouped ? (const i32*)rd.fp((size_t)secs[s].nv) : nullptr;
+        if (grouped) for (u32 j = 0; j < secs[s].nv; j++) if ((u32)secs[s].G[j] >= secs[s].nv) { fprintf(stderr, "bad group id\n"); return 2; }
     }
     std::vector<u8> out;
     std::vector<float> col, dac;
@@ -358,8 +362,9 @@ static int cmd_vlit(const char* servep, const char* jobp, const char* outp) {
         col.assign((size_t)nv * 4, 0.0f);
         dac.assign((size_t)nv * 5, 0.0f);
         wid.assign(nv, 0);
-        // weld: first vertex with an identical (position, texcoord, normal) bit pattern
-        if (weld) {
+        // TWV1 weld: first vertex with an identical (position, texcoord, normal) bit pattern
+        if (grouped) for (u32 j = 0; j < nv; j++) wid[j] = S.G[j];
+        else if (weld) {
             std::unordered_map<Key8, i32, Key8H> wm;
             wm.reserve(nv * 2);
             for (u32 j = 0; j < nv; j++) { Key8 k; memcpy(k.w, S.V + (size_t)j * 8, 32); auto r = wm.emplace(k, (i32)j); wid[j] = r.first->second; }

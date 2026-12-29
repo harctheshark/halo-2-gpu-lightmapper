@@ -2,8 +2,8 @@
 
   "/c/Program Files/Python310/python.exe" -I -B native/twnative/build_twnative.py [--out-dir DIR] [--vcvars BAT]
 
-Source: tw_native.cpp here, byte-identical to KEEP engine_v374\\v043-tagwriter\\native\\tw_native.cpp (dev_TW's, md5 4abcc016; the logic is
-unchanged). The dev build line was `cl /nologo /O2 /fp:strict /EHsc /W3 tw_native.cpp /Fe:tw_native.exe` under `vcvarsall x64` (no /arch: plain
+Source: tw_native.cpp here (first dev_TW's, md5 4abcc016; its md5 is pinned below, change it only after the helper matches the Python path byte
+for byte). The dev build line was `cl /nologo /O2 /fp:strict /EHsc /W3 tw_native.cpp /Fe:tw_native.exe` under `vcvarsall x64` (no /arch: plain
 SSE2 scalar single, every float32 op rounds like numpy's). This build keeps those flags and adds only: /MT (cl's default, stated), /Brepro
 (deterministic), twnative.rc (VERSIONINFO + the asInvoker / Windows 10-11 manifest, like the tool loader) and /MANIFEST:NO (the manifest comes
 from the .rc). It builds TWICE into separate folders and requires the same md5. The result goes to <out-dir>\\tw_native.exe (an existing different
@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[1]
 DEFAULT_VCVARS = r"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvarsall.bat"
-ORIGINAL_SRC_MD5 = "73c6c59891483d823c6395213e4af86c"      # 0.6.11: engine_v377 tw_native.cpp (dev_TW 4abcc016 + the tier-1-only instance lookup; TW_INST_TIER2=1 restores the old one)
+ORIGINAL_SRC_MD5 = "ef7464d9f5ccd00a3c36b28341e2e385"      # 1.7.9: + the 'TWV2' vertex-lit job (direction groups from the writer). 0.6.11: engine_v377 tw_native.cpp (dev_TW 4abcc016 + the tier-1-only instance lookup; TW_INST_TIER2=1 restores the old one)
 NAME = "tw_native.exe"
 CREATE_NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000
 EXPECT_TOOLSET = "14.44"
@@ -82,7 +82,7 @@ def main():
     a = ap.parse_args()
     src_md5 = md5(HERE / "tw_native.cpp")
     if src_md5 != ORIGINAL_SRC_MD5:
-        raise SystemExit("tw_native.cpp md5 %s is not the dev_TW source %s (the helper's logic must not change)" % (src_md5, ORIGINAL_SRC_MD5))
+        raise SystemExit("tw_native.cpp md5 %s is not the recorded source %s (test the helper against the Python path, then update ORIGINAL_SRC_MD5)" % (src_md5, ORIGINAL_SRC_MD5))
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -99,7 +99,7 @@ def main():
     if not dst.exists():
         shutil.copyfile(e1, dst)
     rec = {"exe": str(dst), "md5": md5(dst), "size": dst.stat().st_size, "source": "native/twnative/tw_native.cpp", "source_md5": src_md5,
-           "source_original": "KEEP engine_v377 v043-tagwriter\\native\\tw_native.cpp (md5 %s)" % ORIGINAL_SRC_MD5,
+           "source_original": "native\\twnative\\tw_native.cpp (md5 %s)" % ORIGINAL_SRC_MD5,
            "rc_md5": md5(HERE / "twnative.rc"), "manifest_md5": md5(HERE / "twnative.manifest"),
            "arch": "x64", "VCToolsVersion": env.get("VCToolsVersion"), "WindowsSDKVersion": env.get("WindowsSDKVersion", "").strip("\\"),
            "vcvars": "vcvarsall x64", "rc": rcl, "cl": cll, "original_cl": "cl /nologo /O2 /fp:strict /EHsc /W3 tw_native.cpp /Fe:tw_native.exe (vcvarsall x64)",
