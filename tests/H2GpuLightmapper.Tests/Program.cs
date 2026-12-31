@@ -55,6 +55,7 @@ namespace H2GpuLightmapper.Tests
             tests.AddRange(AoOnlyTests.All());          // 0.6.8 xc8: AO only (--mode ao)
             tests.AddRange(ProgressTests.All());        // 0.6.12: the live progress bar / time left
             tests.AddRange(SingleCaptureTests.All());   // 1.4.0: light probes on the lightmap bake's own capture
+            tests.AddRange(LowSeamTests.All());         // 1.8.0: "Fewer lightmap seams (Experimental)"
             tests.AddRange(SeamStitchTests.All());      // 1.5: the EXPERIMENTAL seam stitch (switch + mode)
             tests.AddRange(CapturelessTests.All());     // r31 (dev): the bake from the tags, its route rule and the switches
             tests.AddRange(DraftTests.All());           // 1.7.0: Draft Super (a fast path-traced bake; chain --modern, modern_pt, build_vertdir, lm_tagwriter)

@@ -49,7 +49,8 @@ namespace H2GpuLightmapper.Pipeline
             a.Add("--jobs"); a.Add(TagChain.ChainJobs.ToString(CultureInfo.InvariantCulture));       // r51: the overlap with 4 chain lanes is what was measured (all 28 A maps start the GPU before the capture route)
             if (Overlap) { a.Add("--overlap"); a.Add("--marker"); a.Add(Marker); }
             if (probeReady) a.Add("--probe-ready");
-            if (Modern) a.Add("--modern");
+            if (o.LowSeamApplies) a.Add(TagChain.LowSeamArg);       // 1.8.0, opt-in: our own charter
+            if (Modern && !probeReady) a.Add("--modern");       // 1.8.0: with light probes the bake program reads the run folder too, so nothing may be left out of it
             return a;
         }
 
@@ -66,10 +67,10 @@ namespace H2GpuLightmapper.Pipeline
     /// (its proof landed); false = the capture path, with the reason RouteWhyNot prints. Not switchable: a .map bake, --capture-path, a bake with the fixes OFF (BakeOptions.Fixes, dev-only --dev-no-fixes; user decision r55: the Plucker fix is always on, so this is always the capture path), and the modes
     /// that make no new capture (reuse, AO only, seam stitch only, light probes only). RELEASE VALUES = the proven set (Super / Custom, no option).
     /// Flip a constant in <see cref="Release"/> when its proof lands; for a proof run set settings.json "tagChainRouteAllow" to a comma list of
-    /// the names below (low, ao, probes, sceneryperm, exactvl, stitch, fillholes, directsamples) -- no rebuild.</summary>
+    /// the names below (low, ao, probes, sceneryperm, stitch, fillholes, directsamples) -- no rebuild.</summary>
     public sealed class RouteSwitches
     {
-        public bool Low, Ao, Probes, SceneryPermutationFix, ExactVertexLighting, StitchSeams, FillWideHoles, DirectSamples;
+        public bool Low, Ao, Probes, SceneryPermutationFix, StitchSeams, FillWideHoles, DirectSamples;
 
         /// <summary>The values a release ships with.</summary>
         // 1.6.0 option proofs (tests/rel160, r55, through the app on rc160p: captureless vs --capture-path, same lightmap md5 and normalised stage files, no fallback, the bake program started at chain step 20):
@@ -82,7 +83,7 @@ namespace H2GpuLightmapper.Pipeline
             {
                 return new RouteSwitches
                 {
-                    Low = true, Ao = true, Probes = true, SceneryPermutationFix = false, ExactVertexLighting = true,
+                    Low = true, Ao = true, Probes = true, SceneryPermutationFix = false,
                     StitchSeams = true, FillWideHoles = true, DirectSamples = true,
                 };
             }
@@ -100,11 +101,10 @@ namespace H2GpuLightmapper.Pipeline
                     case "ao": s.Ao = true; break;
                     case "probes": s.Probes = true; break;
                     case "sceneryperm": s.SceneryPermutationFix = true; break;
-                    case "exactvl": s.ExactVertexLighting = true; break;
                     case "stitch": s.StitchSeams = true; break;
                     case "fillholes": s.FillWideHoles = true; break;
                     case "directsamples": s.DirectSamples = true; break;
-                    case "all": s.Low = s.Ao = s.Probes = s.SceneryPermutationFix = s.ExactVertexLighting = s.StitchSeams = s.FillWideHoles = s.DirectSamples = true; break;
+                    case "all": s.Low = s.Ao = s.Probes = s.SceneryPermutationFix = s.StitchSeams = s.FillWideHoles = s.DirectSamples = true; break;
                 }
             }
             return s;
@@ -125,6 +125,7 @@ namespace H2GpuLightmapper.Pipeline
         public const int DefaultTimeoutMin = 30;
         /// <summary>The bake program's variable for the overlap (engine r28 patch, in the RC engine): the marker file the tag writer waits for.</summary>
         public const string SkelWaitVar = "H2LM_SKEL_WAIT";
+        public const string LowSeamArg = "--low-seam-charts";
         public const string FallbackPrefix = "captureless bake not used: ";
 
         /// <summary>Null = the options allow the route; else the plain reason the capture path runs.</summary>
@@ -140,7 +141,6 @@ namespace H2GpuLightmapper.Pipeline
             if (o.Ao && !sw.Ao) return "ambient occlusion is not proven with a capture made from the tags yet";
             if (probePath && !sw.Probes) return "light probes are not proven with a capture made from the tags yet";
             if (o.SceneryPermutationFix && !sw.SceneryPermutationFix) return BakeOptions.SceneryPermutationFixLabel + " changes the capture; it is not proven with a capture made from the tags yet";
-            if (o.ExactVertexLighting && !sw.ExactVertexLighting) return BakeOptions.ExactVertexLightingLabel + " is not proven with a capture made from the tags yet";
             if (o.StitchSeams && !sw.StitchSeams) return BakeOptions.StitchSeamsLabel + " is not proven with a capture made from the tags yet";
             if (o.FillWideHoles && !sw.FillWideHoles) return BakeOptions.FillWideHolesLabel + " is not proven with a capture made from the tags yet";
             if (o.DirectSamplesEffective > 1 && !sw.DirectSamples) return "extra direct light samples are not proven with a capture made from the tags yet";

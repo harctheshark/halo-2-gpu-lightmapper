@@ -754,6 +754,16 @@ def stage(a):
     work = os.path.join(out, 'p8work')
     os.makedirs(work, exist_ok=True)
 
+    def smooth_args():
+        """scenario flag 0x40 "lightmaps smooth palettes with neighbors" (Waterworks has it): the tag writer's own neighbour list for p8group -n"""
+        if not os.path.isfile(os.path.join(M.tw, 'lm_tagwriter.py')):
+            return []
+        import lm_tagwriter
+        if not hasattr(lm_tagwriter, 'p8_portals'):          # an older engine's copy
+            return []
+        f = lm_tagwriter.p8_portals(BSP, types.SimpleNamespace(scenery_scenario=None, scenario=sp['scn']), None, sp['bsp'], os.path.join(work, 'p8_portals.bin'), types.SimpleNamespace(warn=say))
+        return ['-n', f] if f else []
+
     def group_p8(pgs, label):
         """the tag writer's own P8 palette grouping (p8group.exe on the pages, the same page records as lm_tagwriter's) -> (palettes, page -> group, P8 pages)"""
         buf = bytearray(struct.pack('<I', len(pgs)))
@@ -768,7 +778,7 @@ def stage(a):
         if os.path.exists(p8out):
             os.remove(p8out)
         # 1.7.2: -t 0 = every logical processor
-        r = subprocess.run([p8exe, p8in, p8out, '-t', '0'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=FLAGS)
+        r = subprocess.run([p8exe, p8in, p8out, '-t', '0'] + smooth_args(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=FLAGS)
         if r.returncode != 0:
             raise RuntimeError('p8group failed (exit %d): %s' % (r.returncode, r.stderr.strip()[-300:]))
         o = open(p8out, 'rb').read()

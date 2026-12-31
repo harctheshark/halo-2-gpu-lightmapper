@@ -121,8 +121,8 @@ namespace H2GpuLightmapper.Tests
                 Assert.Eq(true, on.Obj("options").Bool("exactVertexLighting"), "ticked: options.exactVertexLighting true");
                 Assert.Seq(Ids(off), Ids(on), "same steps");
                 Assert.True(!Json.Write(off, false).Contains("-ExactVertexLighting"), "unticked plan: no -ExactVertexLighting anywhere (argv, params, env)");
-                Assert.True(!off.Arr("notes").Cast<string>().Any(n => n.Contains("exact vertex lighting")), "unticked: no note");
-                Assert.True(on.Arr("notes").Cast<string>().Any(n => n.StartsWith("exact vertex lighting on", StringComparison.Ordinal)), "ticked: the plan says 'exact vertex lighting on'");
+                Assert.True(off.Arr("notes").Cast<string>().Any(n => n.StartsWith("exact vertex lighting OFF (dev)", StringComparison.Ordinal)), "the dev switch-off is named");
+                Assert.True(!on.Arr("notes").Cast<string>().Any(n => n.Contains("exact vertex lighting")), "on (always): no note");
                 int gb = 0;
                 foreach (var st in Steps(off))
                 {
@@ -512,9 +512,11 @@ namespace H2GpuLightmapper.Tests
             string why = over.Json().Str("refused");
             Assert.Contains(why, "1,025 light probe points", "reason names the count");
             Assert.Contains(why, "at most 1,024", "reason names the limit");
-            Assert.Contains(why, "--mode lightmap", "reason names the alternative");
+            Assert.Contains(why, "Remove some light probe points", "reason says what to do");
+            Assert.NotContains(why, "Lightmap Only", "1.8.0: Lightmap Only is no way around it (it bakes the probes too)");
             Assert.Eq(2, dry(1025, new[] { "--mode", "probes" }).Exit, "Lightprobes only: 1,025 points refused too");
-            Assert.Eq(0, dry(1024, new[] { "--mode", "lightmap" }).Exit, "Lightmap Only bakes no probes: not refused");
+            Assert.Eq(0, dry(1024, new[] { "--mode", "lightmap" }).Exit, "Lightmap Only: 1,024 points plans");
+            Assert.Eq(2, dry(1025, new[] { "--mode", "lightmap" }).Exit, "1.8.0: Lightmap Only bakes the probes, so 1,025 points are refused there too");
         }
 
         // a free drive letter, or null
@@ -623,7 +625,7 @@ namespace H2GpuLightmapper.Tests
             var p = Plan(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap");
             // U3: stage-only bake, then the SHELL installs the direct writer's stage with [4b]'s command (Retry); the tool
             // write-back fallback (the production -WriteBack argv) only when there is no stage
-            Assert.Seq(new[] { "backup", "gpu-bake", "stage-or-tool-fallback", "copy-final-stage", "install", "verify" }, Ids(p), "steps (0.6.8: the stage is copied to KEEP before the install)");
+            Assert.Seq(new[] { "map-query", "backup", "gpu-bake", "stage-or-tool-fallback", "copy-final-stage", "install", "verify" }, Ids(p), "steps (0.6.8: the stage is copied to KEEP before the install; 1.8.0: the map query looks for light probes)");
             Assert.Seq(new[] { "Preflight", "Backup", "Capture", "Derive", "GpuBake", "TagWriter", "Install", "Verify" }, p.Arr("uiSteps").Cast<string>().ToList(), "UI steps");
             var g = Step(p, "gpu-bake");
             Assert.Eq(Path.Combine(Inst(r), @"engine_v373\h2lm-bake.exe"), g.Str("exe"), "exe = the engine's bake program");
@@ -675,7 +677,7 @@ namespace H2GpuLightmapper.Tests
         {
             var r = C.NewRoot();
             var p = Plan(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--quality", "low", "--no-install");
-            Assert.Seq(new[] { "gpu-bake", "stage-check", "copy-final-stage" }, Ids(p), "steps (R1: the stage-only result is checked; 0.6.8: then copied to KEEP)");
+            Assert.Seq(new[] { "map-query", "gpu-bake", "stage-check", "copy-final-stage" }, Ids(p), "steps (R1: the stage-only result is checked; 0.6.8: then copied to KEEP)");
             Assert.Seq(Ba("-Scenario", Cyc, "-Bsp", "cyclotron", "-Worker", "200", "-Quality", "low", "-SceneryFix", "-PluckerFix", "-WriteBackMode", "direct"),
                        Args(Step(p, "gpu-bake")), "stage-only argv (no -WriteBack)");
             Assert.Eq(Path.Combine(r.Farm(200), "tagw_stage", "tagw_report.json"), Step(p, "stage-check").Obj("params").Str("report"), "stage-check reads OUT\\tagw_stage\\tagw_report.json");
@@ -687,7 +689,7 @@ namespace H2GpuLightmapper.Tests
         {
             var r = C.NewRoot();
             var p = Plan(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--ao");
-            Assert.Seq(new[] { "backup", "gpu-bake", "stage-ready", "ao-trace", "ao-apply", "ao-stage", "copy-final-stage", "install", "verify" }, Ids(p), "steps");
+            Assert.Seq(new[] { "map-query", "backup", "gpu-bake", "stage-ready", "ao-trace", "ao-apply", "ao-stage", "copy-final-stage", "install", "verify" }, Ids(p), "steps");
             Assert.NotContains(string.Join(" ", Args(Step(p, "gpu-bake"))), "-WriteBack ", "the bake is stage-only");
             string drv = Path.Combine(Inst(r), @"_research\ao\gpu_ao.py"), eng = Path.Combine(Inst(r), @"_research\ao\dev_AO"), farm = r.Farm(200);
             var common = new[] { "--farm", farm, "--worker", "200", "--scenario", Cyc, "--bsp", "cyclotron", "--engine", eng };
@@ -763,6 +765,12 @@ namespace H2GpuLightmapper.Tests
             var ins = Args(Step(p, "install"));
             Assert.Eq(Path.Combine(run, "final_stage"), ins[ins.IndexOf("--stage") + 1], "ONE install of RUN\\final_stage");
             Assert.Eq(Path.Combine(r.Work, @"standalone\markers\install_w200.json"), ins[ins.IndexOf("--marker") + 1], "marker in KEEP (worker N)");
+            // 1.8.0: Lightmap Only is the same bake on a probe BSP (as tool lightmaps writes the light probes too)
+            var lo = Plan(r, "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--dev-probes", "--mode", "lightmap");
+            Assert.Seq(Ids(p), Ids(lo), "Lightmap Only: the same steps");
+            Assert.Eq(true, lo.Bool("probePath"), "Lightmap Only: the probe path");
+            foreach (var id in new[] { "gpu-bake", "probe-bake", "sh-merge", "validate-final" })
+                Assert.Seq(Args(Step(p, id)).Select(NoStamp).ToList(), Args(Step(lo, id)).Select(NoStamp).ToList(), "Lightmap Only: the same argv: " + id);
         }
 
         private static void StandardAoProbes()
@@ -865,8 +873,9 @@ namespace H2GpuLightmapper.Tests
             Assert.Eq(2, nr.Exit, "missing root refused: " + nr);
             // review fix (finding 14): the light-probe pipeline is gated on T4 -- never a silent downgrade
             Refused(r, "Lightprobes without the T4 flag", "not released yet", "--scenario", Tri, "--bsp", "triplicate", "--mode", "probes", "--probe-points", "11");
-            Refused(r, "Standard on a probe BSP without the T4 flag", "use Lightmap Only", "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11");
-            Assert.Eq(0, C.DryJson(r, "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--mode", "lightmap").Exit, "Lightmap Only on the probe BSP is allowed");
+            Refused(r, "Standard on a probe BSP without the T4 flag", "would hold wrong light probes", "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11");
+            Refused(r, "1.8.0: Lightmap Only on a probe BSP without the T4 flag", "would hold wrong light probes", "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--mode", "lightmap");
+            Assert.Eq(0, C.DryJson(r, "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--mode", "lightmap", "--dev-probes").Exit, "Lightmap Only on the probe BSP is allowed with the flag");
             Assert.Eq(0, C.DryJson(r, "--scenario", Cyc, "--bsp", "cyclotron", "--probe-points", "0").Exit, "Standard on a BSP without probe points is allowed");
             // review fix (finding 23): a drive-root H2EK is refused before anything
             var dl = C.Base("bake"); dl.AddRange(new[] { "--h2ek", Path.GetPathRoot(C.Short.Root), "--scenario", Cyc, "--bsp", "cyclotron", "--dry-run" });

@@ -139,8 +139,8 @@ namespace H2GpuLightmapper
                         case "seamstitch": MSeamStitch.IsChecked = true; break;
                         case "stageonly": StageOnlyCheck.IsChecked = true; break;
                         case "responsive": ResponsiveCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
-                        case "exactvertex": ExactVertexCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "stitchseams": StitchSeamsCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
+                        case "lowseams": LowSeamCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "writep8": WriteP8Check.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "sceneryperm": SceneryPermCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
                         case "widefill": FillWideHolesCheck.IsChecked = true; AdvancedExpander.IsExpanded = true; break;
@@ -758,7 +758,7 @@ namespace H2GpuLightmapper
                 string extra = null;
                 if (v != null)
                 {
-                    if (o.Mode == BakeMode.Standard && points > 0)
+                    if ((o.Mode == BakeMode.Standard || o.Mode == BakeMode.Lightmap) && points > 0)
                     {
                         int? m = WorkerPeek.Registered(work, scen, bsp, true);
                         var vm = m.HasValue ? CaptureRecord.Evaluate(BakePlanner.FarmDir(_host.Installer.FarmRootOf(work), m.Value), CaptureIdentity.For(o, _host.Manifest, root, engineRel, true), scen, bsp, true, () => tags.Value) : null;
@@ -894,8 +894,8 @@ namespace H2GpuLightmapper
             o.StageOnly = StageOnlyCheck.IsChecked == true;
             o.Responsive = ResponsiveCheck.IsChecked == true;        // X2
             o.CapturePath = CapturePathCheck.IsChecked == true;      // r31: "Use the old capture path (slower)" -> no tags-only chain
-            o.ExactVertexLighting = ExactVertexCheck.IsChecked == true && o.Quality != Quality.Draft;        // 1.7.4: on by default; Draft Super has no tag writer, so it is dropped there. W2 (0.6.3): "2004 Exact Vertex Lighting?" -> gpu_bake -ExactVertexLighting
             o.StitchSeams = StitchSeamsCheck.IsChecked == true;                // 1.5: "Stitch lightmap seams (Experimental)" -> gpu_bake -StitchSeams
+            o.LowSeamCharts = LowSeamCheck.IsChecked == true && !IsMapSource;  // 1.8.0: "Fewer lightmap seams (Experimental)" -> the chain's --low-seam-charts (no .map bake has the chain)
             o.WriteP8 = WriteP8Check.IsChecked == true;                        // 1.7.2: "Also Write P8 Pallets?" -> H2LM_WRITE_P8=1 (BakePlanner.ApplyWriteP8)
             o.SceneryPermutationFix = SceneryPermCheck.IsChecked == true && SceneryPermCheck.IsEnabled;     // engine-gated: a greyed box is never passed on
             o.FillWideHoles = FillWideHolesCheck.IsChecked == true && FillWideHolesCheck.IsEnabled;         // 1.4.0, engine-gated the same way
@@ -927,6 +927,9 @@ namespace H2GpuLightmapper
             bool stitchMode = MSeamStitch.IsChecked == true && !IsMapSource;      // 1.5 Seam stitch only: no AO, no capture
             if (StitchSeamsCheck.ToolTip == null)
                 StitchSeamsCheck.ToolTip = new ToolTip { Content = new TextBlock { Text = BakeOptions.StitchSeamsTip, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 } };
+            if (LowSeamCheck.ToolTip == null)
+                LowSeamCheck.ToolTip = new ToolTip { Content = new TextBlock { Text = BakeOptions.LowSeamTip, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 } };
+            LowSeamCheck.IsEnabled = !IsMapSource;
             if (WriteP8Check.ToolTip == null)
                 WriteP8Check.ToolTip = new ToolTip { Content = new TextBlock { Text = BakeOptions.WriteP8Tip, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 } };
             // AO only IS the AO layer: the box is ticked and fixed while the mode is on, and comes back as the user had it when the mode is left
@@ -995,7 +998,7 @@ namespace H2GpuLightmapper
                 else RaysLine.Text = "Gather rays must be 1 – 64.";
                 UpdateCost(o);
             }
-            // Lightmap Only on a probe BSP
+            // a mode that does not fit this BSP
             int pts = _mapInfo != null && _mapInfo.Points.HasValue ? _mapInfo.Points.Value : 0;
             bool ptsKnown = _mapInfo != null && _mapInfo.Ok;
             if (IsMapSource)       // milestone 3: the .map source knows the probe points from the map query
@@ -1005,13 +1008,12 @@ namespace H2GpuLightmapper
             }
             if (stitchMode) { ModeNotice.Text = "Seam stitch only (experimental): no lighting is baked and no capture is made. The seams of the lightmap that is installed now (ours, the stock tool's or Bungie's) are stitched, then it is installed (backed up first). Not the original tool's output."; ModeNotice.Visibility = Visibility.Visible; }
             else if (aoOnlyMode) { ModeNotice.Text = "AO only: no lighting is baked. The lightmap that is installed now (ours, the stock tool's or Bungie's) gets ambient occlusion added; if AO is already in it the program asks first."; ModeNotice.Visibility = Visibility.Visible; }
-            else if (MLightmap.IsChecked == true && pts > 0) { ModeNotice.Text = "Resets this BSP's " + pts + " light probes to zero, as `tool lightmaps` does."; ModeNotice.Visibility = Visibility.Visible; }
             else if (MProbes.IsChecked == true && ptsKnown && pts == 0) { ModeNotice.Text = "This BSP has no light probe points."; ModeNotice.Visibility = Visibility.Visible; }
-            else if (MStandard.IsChecked == true && pts > 0 && !_host.ProbesEnabled)
+            else if ((MStandard.IsChecked == true || MLightmap.IsChecked == true) && pts > 0 && !_host.ProbesEnabled)
             {
                 // review fix (finding 14): never a silent downgrade -- Standard on a probe BSP is refused unless this build's payload
                 // passed gate T4 (V5: MANIFEST features.probes)
-                ModeNotice.Text = "Light probes are not released in this build (gate T4): on this BSP (" + pts + " probe points) Standard is refused. Use Lightmap Only, which resets its " + pts + " probes to zero, as `tool lightmaps` does.";
+                ModeNotice.Text = "Light probes are not released in this build (gate T4): on this BSP (" + pts + " probe points) the bake is refused, because its light probes would be wrong.";
                 ModeNotice.Visibility = Visibility.Visible;
             }
             else ModeNotice.Visibility = Visibility.Collapsed;

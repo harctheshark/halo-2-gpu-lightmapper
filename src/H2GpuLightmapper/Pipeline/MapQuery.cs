@@ -143,9 +143,11 @@ namespace H2GpuLightmapper.Pipeline
             "            if n not in out['bsps']: out['bsps'].append(n)",
             "            out['bspRefs'].append(r.name.replace('/', chr(92)))",
             "    el = None",
+            "    want = next((x.lower() for x in out['bspRefs'] if x.split(chr(92))[-1].lower() == bsp.lower()), None)",     // 1.8.0: the whole tag name, as the tool (lp_probes.py)
             "    for r in W.tagrefs:",
             "        m = re.match(r'root\\[0\\]\\.structure bsp lighting\\[(\\d+)\\]\\.bsp\\*\\^$', r.path)",
-            "        if m and r.name and r.name.replace('/', chr(92)).split(chr(92))[-1].lower() == bsp.lower(): el = int(m.group(1)); break",
+            "        rn = (r.name or '').replace('/', chr(92)).lower()",
+            "        if m and rn and (rn == want if want else rn.split(chr(92))[-1] == bsp.lower()): el = int(m.group(1)); break",
             "    if el is None: out['points'] = 0",
             "    else:",
             "        pat = re.compile(r'root\\[0\\]\\.structure bsp lighting\\[%d\\]\\.lighting points\\[(\\d+)\\]\\.position$' % el)",

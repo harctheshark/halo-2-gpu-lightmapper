@@ -88,12 +88,13 @@ namespace H2GpuLightmapper.Pipeline
         public const int MapQueryTimeoutMs = 120000;
         public const int ShStageTimeoutMs = 10 * 60 * 1000;
 
-        /// <summary>Does this option set bake light probes? (Probes mode always; Standard when the BSP has probe points.)</summary>
-        public static bool NeedsProbes(BakeOptions o, int points) { return o.Mode == BakeMode.Probes || (o.Mode == BakeMode.Standard && points > 0); }
+        /// <summary>Does this option set bake light probes? (Probes mode always; Standard and, since 1.8.0, Lightmap Only when the BSP
+        /// has probe points: an ordinary `tool lightmaps` run computes them too, lightmaps.cpp compute_light_probes. Any quality, Draft Super included.)</summary>
+        public static bool NeedsProbes(BakeOptions o, int points) { return o.Mode == BakeMode.Probes || ((o.Mode == BakeMode.Standard || o.Mode == BakeMode.Lightmap) && points > 0); }
         /// <summary>Does it use the lightmap worker N? (everything but Probes mode)</summary>
         public static bool NeedsLightmapWorker(BakeOptions o) { return o.Mode != BakeMode.Probes; }
-        /// <summary>Does it need the map query (probe points / environments)? (Standard and Probes)</summary>
-        public static bool NeedsMapQuery(BakeOptions o) { return o.Mode != BakeMode.Lightmap && o.Mode != BakeMode.AoOnly && o.Mode != BakeMode.SeamStitch; }
+        /// <summary>Does it need the map query (probe points / environments)? (every mode that bakes a lightmap or probes)</summary>
+        public static bool NeedsMapQuery(BakeOptions o) { return o.Mode != BakeMode.AoOnly && o.Mode != BakeMode.SeamStitch; }
 
         /// <summary>INST-relative bake program (h2lm-bake.exe) for the quality: Custom uses engine_custom (N3 guarded fullgpu) when the payload has it.</summary>
         public static string GpuBakeRel(BakeOptions o, PayloadManifest m)
@@ -124,12 +125,14 @@ namespace H2GpuLightmapper.Pipeline
             // X2: "Keep PC responsive - Slower Bakes!": the engine's own switch (it sets GPULM_RESPONSIVE=1 for its fullgpu runs). Last, and only
             // when ticked, so an unticked bake's argv is exactly what it was before this option.
             if (o.Responsive) a.Add("-Responsive");
-            // W2 (0.6.3): "2004 Exact Vertex Lighting?": the engine's opt-in switch (lm_tagwriter --exact-vertex-lighting). Every gpu_bake the plan
-            // builds writes the direct-writer stage, so every one gets it; unticked = no byte of the argv changes.
+            // the tool's per-vertex visibility gate (lm_tagwriter --exact-vertex-lighting): always on since 1.8.0 (dev: --no-exact-vertex-lighting). Every
+            // gpu_bake the plan builds writes the direct-writer stage, so every one gets it.
             if (o.ExactVertexLighting) a.Add("-ExactVertexLighting");
             // 1.5 "Stitch lightmap seams (Experimental)": the engine's opt-in switch (lm_tagwriter --stitch-seams). Every gpu_bake writes the direct-writer
             // stage, so every one gets it; unticked = no byte of the argv changes. (Seam stitch only runs no gpu_bake that writes a lightmap.)
             if (o.StitchSeams && o.Mode != BakeMode.SeamStitch) a.Add("-" + BakeOptions.StitchSeamsSwitch);
+            // 1.8.0 "Fewer lightmap seams": the engine's own tool write-back would write the ORIGINAL tool's patches, so it must stop instead
+            if (writeBack && o.LowSeamApplies) a.Add("-NoAutoFallback");
             // "Scenery Multi Permutation Fix (Experimental Improvement)": the engine's opt-in switch. Only ever reached for an engine that declares it
             // (BakeSession.Prepare refuses otherwise; AppHost.SceneryPermutationFixWhy); the capture and the write-back both need it, so every
             // gpu_bake of the bake (incl. the tool write-back fallback argv) gets it. Unticked = no byte of the argv changes.
@@ -176,7 +179,7 @@ namespace H2GpuLightmapper.Pipeline
                 Root = rt.Root, Work = rt.Work, InstDir = rt.InstDir, SlotBase = rt.SlotBase, RunDir = pi.RunDir, RunDirPredicted = pi.RunDirPredicted,
                 Worker = pi.Worker, ProbeWorker = pi.ProbeWorker, WorkerNote = pi.WorkerNote, ProbeWorkerNote = pi.ProbeWorkerNote,
                 ProbePoints = pi.ProbePoints, ProbePointsAssumed = pi.ProbePointsAssumed,
-                ProbePath = !o.IsDraft && NeedsProbes(o, pi.ProbePoints), Install = !o.StageOnly,
+                ProbePath = NeedsProbes(o, pi.ProbePoints), Install = !o.StageOnly,
                 ReuseLightmapCapture = pi.ReuseLightmap, ReuseProbeCapture = pi.ReuseProbe,
                 LightmapReuseNote = pi.LightmapReuseNote, ProbeReuseNote = pi.ProbeReuseNote,
                 LtmpName = set.LtmpName, TagDir = set.TagDir,
@@ -196,8 +199,10 @@ namespace H2GpuLightmapper.Pipeline
             if (o.IsDraft)
             {
                 p.Notes.Add(BakeOptions.DraftNote);
-                p.Notes.Add("Draft Super runs no bake program and never the 2004 tool: the tags-only chain makes the run folder, modern_pt.exe path-traces the lightmap on the GPU (DirectX ray tracing), "
+                p.Notes.Add("Draft Super runs no bake program for the lightmap and never the 2004 tool: the tags-only chain makes the run folder, modern_pt.exe path-traces the lightmap on the GPU (DirectX ray tracing), "
                             + "build_vertdir and the direct tag writer (with seam stitching) write the stage; the install gates are the same as every other bake's. Super stays the exact tier.");
+                if (p.ProbePath)
+                    p.Notes.Add("this BSP has light probe points: the chain makes the full run folder and, after the lightmap, the bake program computes the light probes at Super quality (the only part of Draft Super it runs)");
             }
             else if (pi.Precision == PrecisionMode.Unknown && pi.EngineHasCompat)
                 p.Notes.Add("precision is decided by the GPU when the bake starts: gpucheck reports it and fullgpu picks the kernels; a GPU without FP64 runs in Compatibility mode (DF64)");
@@ -211,9 +216,8 @@ namespace H2GpuLightmapper.Pipeline
             if (o.Responsive)
                 p.Notes.Add("responsive on (\"" + BakeOptions.ResponsiveLabel + "\"): every gpu_bake gets -Responsive; the GPU work is split into short pieces so the desktop stays smooth, the lightmap is identical, the bake takes longer"
                             + (o.Ao || NeedsProbes(o, pi.ProbePoints) ? "; the AO trace and the light probe bake are run by driver scripts that cannot take the switch, so they get GPULM_RESPONSIVE=1 in their environment instead" : ""));
-            if (o.ExactVertexLighting)
-                p.Notes.Add(BakeOptions.ExactVertexLightingNote + " (\"" + BakeOptions.ExactVertexLightingLabel + "\"): every gpu_bake gets -ExactVertexLighting; the tag writer re-runs the CPU's per-vertex visibility gate (a few seconds); it changes only the vertex-lit records, the lightmap bitmaps are unaffected"
-                            + (o.Ao ? "; the AO layer's final stage is written by 'gpu_ao stage', which gets --exact-vertex-lighting too" : ""));
+            if (!o.ExactVertexLighting && !o.IsDraft)
+                p.Notes.Add(BakeOptions.ExactVertexLightingOffNote + ": the tag writer does not re-run the tool's per-vertex visibility gate, so vertex-lit records are less exact");
             if (o.SceneryPermutationFix)
             {
                 p.Notes.Add(BakeOptions.SceneryPermutationFixNote + " (\"" + BakeOptions.SceneryPermutationFixLabel + "\"): every gpu_bake gets -" + BakeOptions.SceneryPermutationFixSwitch
@@ -241,15 +245,21 @@ namespace H2GpuLightmapper.Pipeline
                     p.Notes.Add(BakeOptions.StitchSeamsNote + " (\"" + BakeOptions.StitchSeamsLabel + "\"): every gpu_bake gets -" + BakeOptions.StitchSeamsSwitch
                                 + (o.Ao ? "; the AO layer's stage (gpu_ao stage) gets --stitch-seams" : "") + "; a tool write-back fallback is not stitched");
             }
+            if (o.LowSeamCharts)
+            {
+                if (!o.LowSeamApplies)
+                    p.Warnings.Add(BakeOptions.LowSeamLabel + " has no effect in this mode: no lightmap is baked");
+                else
+                    p.Notes.Add(BakeOptions.LowSeamNote + " (\"" + BakeOptions.LowSeamLabel + "\"): "
+                                + (pi.ReuseLightmap ? "the reused capture was made with it" : "the chain gets " + TagChain.LowSeamArg)
+                                + "; if the bake from the tags or the direct tag writer cannot run, the bake stops (no capture path, no tool write-back)");
+            }
             string runDir = pi.RunDir;
             string work = rt.Work;
             string py = rt.PyExe;
 
             if (NeedsMapQuery(o)) p.Add(MapQueryStep(rt, rt.Root, o));
             if (pi.ProbePointsAssumed && NeedsMapQuery(o)) p.Notes.Add("the probe-point count is ASSUMED for this dry run; the real run decides it from step " + p.Find(StepIds.MapQuery).Index);
-
-            if (o.Mode == BakeMode.Lightmap && pi.ProbePoints > 0)
-                p.Notes.Add("Lightmap Only on a probe BSP: this resets the BSP's " + pi.ProbePoints + " light probes to zero, as `tool lightmaps` does");
 
             if (o.Mode == BakeMode.AoOnly) AddAoPrecheck(p, pi);
             if (o.Mode == BakeMode.SeamStitch) AddStitchPrecheck(p, pi, set, engineDir);
@@ -402,11 +412,7 @@ namespace H2GpuLightmapper.Pipeline
                     string fin = Path.Combine(runDir, "final_stage");
                     var cp = p.Add(new PlanStep { Id = StepIds.CopyFinalStage, UiStep = StepId.ProbeCapture, Kind = PlanStepKind.Shell, Title = "copy the final stage to RUN\\final_stage (the files tagw_report.json lists, md5-verified)" });
                     cp.Params.Add("from", rest).Add("to", fin);
-                    AddProbeBake(p, pi, set, Path.Combine(fin, set.LtmpName), engineDir);
-                    string pr = Path.Combine(runDir, "probes");
-                    var m = p.Add(new PlanStep { Id = StepIds.ShMerge, UiStep = StepId.Probes, Kind = PlanStepKind.Process, Title = "sh_stage merge (only the SH fields may differ)", FileName = py, Cwd = work, TimeoutMs = ShStageTimeoutMs });
-                    m.Args.AddRange(new[] { InstLayout.Full(rt.InstDir, InstLayout.ShStage), "merge", "--stage", fin, "--sh", Path.Combine(pr, set.LtmpName), "--probes", Path.Combine(pr, "probes.bin"), "--h2-root", rt.Root });
-                    AddValidate(p, rt, set, o, fin, Path.Combine(runDir, "final_stage_validate.json"), "the merged final stage");
+                    AddProbesIntoStage(p, pi, set, fin, engineDir);
                     rest = fin;
                 }
                 if (!p.ProbePath)
@@ -685,6 +691,7 @@ namespace H2GpuLightmapper.Pipeline
             int n = pi.Worker ?? throw new InvalidOperationException("no lightmap worker");
             string outN = FarmDir(rt.Farms, n);
             p.Out = outN;
+            p.SingleCapture = p.ProbePath;      // the probe pass runs on this run folder; there is never a probe worker
             var tc = pi.TagChain;
             if (tc == null || !tc.Use || !tc.Modern) throw new InvalidOperationException("Draft Super needs the tags-only chain: " + (tc == null ? "not decided" : tc.Why));
             p.Captureless = tc;
@@ -698,9 +705,9 @@ namespace H2GpuLightmapper.Pipeline
             var c = p.Add(new PlanStep
             {
                 Id = StepIds.DraftChain, UiStep = StepId.Capture, Kind = PlanStepKind.Process, FileName = tc.PyExe, Cwd = tc.Dir, TimeoutMs = tc.TimeoutMs,
-                Title = "tags-only chain --modern: the run folder from the tags into farm_w" + wn + " (no tool capture; never the capture path)",
+                Title = "tags-only chain" + (p.ProbePath ? ", complete and probe-ready" : " --modern") + ": the run folder from the tags into farm_w" + wn + " (no tool capture; never the capture path)",
             });
-            c.Args.AddRange(tc.Args(o, rt.Root, outN));
+            c.Args.AddRange(tc.Args(o, rt.Root, outN, p.ProbePath));
             c.Params.Add("farm", outN).Add("sandbox", tc.SandboxRoot).Add("env", "the shell's own environment without the pipeline / Python variables (the chain's)")
                     .Add("onFail", "the bake stops; Draft Super never falls back to the capture path");
 
@@ -736,6 +743,7 @@ namespace H2GpuLightmapper.Pipeline
             string fin = Path.Combine(p.RunDir, "final_stage");
             var cp = p.Add(new PlanStep { Id = StepIds.CopyFinalStage, UiStep = StepId.TagWriter, Kind = PlanStepKind.Shell, Title = "copy the final stage to RUN\\final_stage (the files tagw_report.json lists, md5-verified; the farm is temporary)" });
             cp.Params.Add("from", stage).Add("to", fin);
+            if (p.ProbePath) AddProbesIntoStage(p, pi, set, fin, engineDir);        // after the copy: the probe pass rewrites result files of the run folder
             return fin;
         }
 
@@ -753,6 +761,17 @@ namespace H2GpuLightmapper.Pipeline
             return v;
         }
 
+        /// <summary>The light probes of a lightmap bake: the probe pass on the final stage's lightmap tag, the merge into that stage, the install gate.</summary>
+        private static void AddProbesIntoStage(BakePlan p, PlanInput pi, TagSet set, string fin, string engineDir)
+        {
+            var rt = pi.Rt;
+            AddProbeBake(p, pi, set, Path.Combine(fin, set.LtmpName), engineDir);
+            string pr = Path.Combine(p.RunDir, "probes");
+            var m = p.Add(new PlanStep { Id = StepIds.ShMerge, UiStep = StepId.Probes, Kind = PlanStepKind.Process, Title = "sh_stage merge (only the SH fields may differ)", FileName = rt.PyExe, Cwd = rt.Work, TimeoutMs = ShStageTimeoutMs });
+            m.Args.AddRange(new[] { InstLayout.Full(rt.InstDir, InstLayout.ShStage), "merge", "--stage", fin, "--sh", Path.Combine(pr, set.LtmpName), "--probes", Path.Combine(pr, "probes.bin"), "--h2-root", rt.Root });
+            AddValidate(p, rt, set, pi.O, fin, Path.Combine(p.RunDir, "final_stage_validate.json"), "the merged final stage");
+        }
+
         private static void AddProbeBake(BakePlan p, PlanInput pi, TagSet set, string ltmpSrc, string engineDir)
         {
             var o = pi.O;
@@ -768,17 +787,18 @@ namespace H2GpuLightmapper.Pipeline
             var s = p.Add(new PlanStep
             {
                 Id = StepIds.ProbeBake, UiStep = StepId.ProbeCapture, Kind = PlanStepKind.Process, ProbeWorker = true,
-                Title = single ? "gpu_lightprobes.py on the lightmap capture of farm_w" + m.ToString("D2", CultureInfo.InvariantCulture) + " (no second capture; the lightmap bake's photon cast and lattice are reused)"
+                Title = o.IsDraft ? "gpu_lightprobes.py on the run folder of farm_w" + m.ToString("D2", CultureInfo.InvariantCulture) + " (made from the tags; Super quality)"
+                      : single ? "gpu_lightprobes.py on the lightmap capture of farm_w" + m.ToString("D2", CultureInfo.InvariantCulture) + " (no second capture; the lightmap bake's photon cast and lattice are reused)"
                                : "gpu_lightprobes.py probe worker farm_w" + m.ToString("D2", CultureInfo.InvariantCulture) + (pi.ReuseProbe ? " (probe-ready capture reused)" : " (its own GPULM_SKY_HI capture)"),
                 FileName = rt.PyExe, Cwd = rt.Work, SideLog = Path.Combine(pr, "gpu_bake.log"),
                 CaptureWorker = m, CaptureOut = outM, FreshCapture = !skip, SkyHi = true,
             });
             s.Args.AddRange(new[] { InstLayout.Full(rt.InstDir, InstLayout.ProbeDriver), "--scenario", o.ScenarioRel, "--bsp", o.Bsp,
-                                    "--worker", m.ToString(CultureInfo.InvariantCulture), "--quality", o.QualityToken });
+                                    "--worker", m.ToString(CultureInfo.InvariantCulture), "--quality", o.IsDraft ? "super" : o.QualityToken });
             if (o.Quality == Quality.Custom)
                 s.Args.AddRange(new[] { "--photons", o.Photons.ToString(CultureInfo.InvariantCulture), "--mc-samples", o.Rays.ToString(CultureInfo.InvariantCulture) });
             if (skip) s.Args.Add("--skip-capture");
-            if (single) s.Args.Add("--reuse-lattice");
+            if (single && !o.IsDraft) s.Args.Add("--reuse-lattice");        // Draft Super: no lightmap bake ran here, so there is no kept lattice; the probe pass makes its own
             // 0.6.8: with the farms in Temp the probe driver's --farm is the real farm (P5c checks it against H2LM_FARMS); only the 0.6.7 layout of a
             // .map bake still names the overlay work folder's farm junction (the driver then checks it against H2LM_WORK)
             s.Args.AddRange(new[] { "--stage", engineDir, "--ltmp-src", ltmpSrc, "--out", pr, "--h2-root", rt.Root, "--farm", pi.OverlayWork != null && !rt.FarmsInTemp ? FarmDir(pi.OverlayWork, m) : outM });

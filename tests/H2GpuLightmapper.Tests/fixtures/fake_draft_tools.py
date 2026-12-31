@@ -60,11 +60,21 @@ def chain():
     if 'draft_chain=fail' in control(w):
         print('TAGCHAIN-FAILED: fake chain failure (on purpose)')
         return 1
+    if 'draft_chain=warn' in control(w):
+        print('TAGCHAIN-WARN 05_lightproto: [bitmaps2d] *** re-processed bitmap group NOT modelled (type 1, keyed plate False, held format 10): X:\\tags\\wall.bitmap '
+              '-- its tag pixels are decoded instead, which is NOT what the tool holds')
+        print('TAGCHAIN-WARN 07_other: *** a warning the app does not know')
     os.makedirs(os.path.join(a.farm, 'skeleton'), exist_ok=True)
     with open(os.path.join(a.farm, 'skeleton', 'skel.txt'), 'w') as f:
         f.write('fake skeleton')
     with open(os.path.join(a.farm, 'chain_run.json'), 'w') as f:
         json.dump(dict(modern=a.modern, quality=a.quality, scenario=a.scenario, bsp=a.bsp), f)
+    if not a.modern:      # the complete chain: the bake program can run on the folder; with --probe-ready the probe pass too
+        with open(os.path.join(a.farm, 'capture_id.json'), 'w') as f:
+            json.dump(dict(soup_crc32='0000D4AF', stamped_by='fake chain'), f)
+        for n in ('sky_tex_hi.bin', 'lp_globals.bin') if a.probe_ready else ():
+            with open(os.path.join(a.farm, n), 'w') as f:
+                f.write('fake')
     print('chain: fake run folder made in %s (modern=%s)' % (a.farm, a.modern))
     print('TAGCHAIN-DONE fake')
     return 0

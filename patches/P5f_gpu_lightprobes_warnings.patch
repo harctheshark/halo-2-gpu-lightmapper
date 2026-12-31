@@ -1,0 +1,16 @@
+# title: P5f gpu_lightprobes.py: compose.log's WARNING lines are printed too (1.8.0: the app shows them)
+# source: _research/lightprobes/gpu_lightprobes.py
+# base-md5: 935e56894847db4e4f7f02490c6f5e5b
+# result-md5: 881bc51c3479f3050230bda65404b852
+--- a/_research/lightprobes/gpu_lightprobes.py
++++ b/_research/lightprobes/gpu_lightprobes.py
+@@ -90,6 +90,9 @@
+ json.dump(g, open(os.path.join(OUT, 'globals.json'), 'w'), indent=1)
+ rc, T['compose'] = run([sys.executable, os.path.join(HERE, 'lp_compose.py'), FARM, os.path.join(OUT, 'floats'), os.path.join(OUT, 'globals.json')], 'compose.log')
+ if rc: sys.exit('step 4 failed (see compose.log)')
++# P5f (1.8.0): lp_compose's warnings (near-point terms left out) used to stay in compose.log; the app shows what is printed here
++for _l in open(os.path.join(OUT, 'compose.log'), 'r', errors='replace'):
++    if 'WARNING:' in _l: print(_l.strip(), flush=True)
+ ltmp_name = '%s_%s_lightmap.scenario_structure_lightmap' % (scen_name, a.bsp)
+ src = a.ltmp_src or os.path.join(H2, 'tags', os.path.dirname(a.scenario), ltmp_name)
+ rc, T['sh'] = run([sys.executable, os.path.join(HERE, 'lp_write_sh.py'), src, os.path.join(OUT, ltmp_name), os.path.join(OUT, 'floats')], 'write_sh.log')

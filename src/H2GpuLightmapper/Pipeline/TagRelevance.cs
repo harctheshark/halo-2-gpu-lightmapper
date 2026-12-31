@@ -36,6 +36,9 @@ namespace H2GpuLightmapper.Pipeline
 
         private string _scenDir;                               // "scenarios\m\m\" (lower)
         private readonly HashSet<string> _bspDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // folders (with trailing \) of the BSP tag(s) of this bake
+        /// <summary>1.8.0: lower-case relative paths of the scenario resource files this scenario refers to, in ANY folder (a copied scenario keeps using the
+        /// original's files); null = the walk failed (every resource file counts).</summary>
+        public HashSet<string> Resources;
         /// <summary>Lower-case relative paths of the bitmaps / render_models this map uses; null = the walk failed (every bitmap / render_model counts).</summary>
         public HashSet<string> Used;
         public string Root;
@@ -45,6 +48,12 @@ namespace H2GpuLightmapper.Pipeline
             int d = rel.LastIndexOf('.');
             int s = rel.LastIndexOf('\\');
             return d > s && d >= 0 ? rel.Substring(d + 1) : "";
+        }
+
+        /// <summary>1.8.0: a scenario resource file (scenery, lights, devices, decals, decorators, structure lighting ...) that places things the lightmap sees.</summary>
+        private static bool IsResource(string ext)
+        {
+            return ext.StartsWith("scenario_", StringComparison.OrdinalIgnoreCase) && ext.EndsWith("_resource", StringComparison.OrdinalIgnoreCase) && !ScenarioNon.IsMatch(ext);
         }
 
         private static string DirOf(string rel) { int s = rel.LastIndexOf('\\'); return s < 0 ? "" : rel.Substring(0, s + 1); }
@@ -58,6 +67,7 @@ namespace H2GpuLightmapper.Pipeline
             c._scenDir = DirOf(scen).ToLowerInvariant();
             c._bspDirs.Add(c._scenDir);
             try { c.Used = Walk(c, root, scen, bsp, relFiles); } catch (Exception) { c.Used = null; }
+            if (c.Used == null) c.Resources = null;
             return c;
         }
 
@@ -69,7 +79,7 @@ namespace H2GpuLightmapper.Pipeline
                 string e = Ext(rel);
                 if (e.Length == 0) continue;
                 if (!TierA.Contains(e) && !string.Equals(e, "bitmap", StringComparison.OrdinalIgnoreCase) && !string.Equals(e, "render_model", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(e, "scenario_structure_bsp", StringComparison.OrdinalIgnoreCase)) continue;
+                    && !string.Equals(e, "scenario_structure_bsp", StringComparison.OrdinalIgnoreCase) && !IsResource(e)) continue;
                 string key = rel.Substring(0, rel.Length - e.Length - 1);
                 List<KeyValuePair<string, string>> l;
                 if (!idx.TryGetValue(key, out l)) idx[key] = l = new List<KeyValuePair<string, string>>();
@@ -94,6 +104,7 @@ namespace H2GpuLightmapper.Pipeline
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var todo = new Stack<string>(roots);
             var leaves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var resources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             while (todo.Count > 0)
             {
                 string rel = todo.Pop();
@@ -104,9 +115,13 @@ namespace H2GpuLightmapper.Pipeline
                     foreach (var hit in Lookup(idx, m.Groups[1].Value))
                     {
                         if (hit.Key == "bitmap" || hit.Key == "render_model") leaves.Add(hit.Value.ToLowerInvariant());
-                        if ((TierA.Contains(hit.Key) || hit.Key == "render_model") && !seen.Contains(hit.Value)) todo.Push(hit.Value);
+                        // 1.8.0: the scenario's own resource files are walked too (scenery placed there is named nowhere else)
+                        bool res = IsResource(hit.Key) && string.Equals(rel, scenFile, StringComparison.OrdinalIgnoreCase);
+                        if (res) resources.Add(hit.Value.ToLowerInvariant());
+                        if ((TierA.Contains(hit.Key) || hit.Key == "render_model" || res) && !seen.Contains(hit.Value)) todo.Push(hit.Value);
                     }
             }
+            c.Resources = resources;
             return leaves;
         }
 
@@ -134,6 +149,7 @@ namespace H2GpuLightmapper.Pipeline
                 return !ScenarioNon.IsMatch(e);     // the scenario folder, recursive (resources ...)
             if (_bspDirs.Contains(dir) && (string.Equals(e, "scenario_structure_bsp", StringComparison.OrdinalIgnoreCase) || e.StartsWith("scenario_structure_lighting", StringComparison.OrdinalIgnoreCase))) return true;
             if (TierA.Contains(e)) return true;
+            if (IsResource(e)) return Resources == null || Resources.Contains(rel.ToLowerInvariant());
             if (string.Equals(e, "bitmap", StringComparison.OrdinalIgnoreCase) || string.Equals(e, "render_model", StringComparison.OrdinalIgnoreCase))
                 return Used == null || Used.Contains(rel.ToLowerInvariant());
             return false;

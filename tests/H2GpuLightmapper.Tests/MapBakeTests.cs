@@ -200,7 +200,8 @@ namespace H2GpuLightmapper.Tests
             Assert.Eq("probes", MapDry(r, true, "--map", map, "--mode", "probes").Json().Str("mode"), "json mode probes");
             var l = MapDry(r, false, "--map", map, "--mode", "lightmap");
             Assert.Eq(0, l.Exit, "Lightmap Only accepted\n" + l);
-            Assert.Contains(l.Out, "Lightmap Only: a BSP with probe points has them reset to zero", "the plan says Lightmap Only zeroes probes, like the scenario path");
+            Assert.Contains(l.Out, "light probes when the BSP has probe points", "1.8.0: Lightmap Only bakes the light probes too, like the scenario path");
+            Assert.NotContains(l.Out, "to zero", "the old wrong text is gone");
             Assert.Contains(a.Out + n.Out + p.Out, "inject ONLY the lightmap", "the inject step is in every plan");
             Assert.Eq(before, Snapshot(r.Root) + Snapshot(C.Lad), "dry runs: nothing created");
             // the options object: AO + probes mode is invalid, a map bake with AO is valid
@@ -422,7 +423,7 @@ namespace H2GpuLightmapper.Tests
         private static void ScenarioUnchanged()
         {
             // 1. the argv builder: the literal production argv, unchanged
-            var o = BakeOptions.Defaults(); o.Root = @"C:\H2"; o.ScenarioRel = Cyc; o.Bsp = "cyclotron";
+            var o = BakeOptions.Defaults(); o.ExactVertexLighting = false /* the base argv; the default adds one switch, see GpuBakeArgs */; o.Root = @"C:\H2"; o.ScenarioRel = Cyc; o.Bsp = "cyclotron";
             Assert.Eq(false, o.IsMapBake, "a scenario bake is not a map bake");
             Assert.Seq(new[] { "-Scenario", Cyc, "-Bsp", "cyclotron", "-Worker", "200", "-Quality", "super", "-WriteBack", "-SceneryFix", "-PluckerFix", "-WriteBackMode", "direct" },
                        BakePlanner.GpuBakeArgs(o, 200, true, false), "the production argv");

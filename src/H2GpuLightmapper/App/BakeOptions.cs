@@ -12,7 +12,7 @@ namespace H2GpuLightmapper.App
     public enum Quality { Low, Super, Custom, Draft }
 
     /// <summary>Standard = lightmaps + light probes when the BSP has probe points (the default); Probes = light probes only;
-    /// Lightmap = lightmaps only (on a probe BSP its N probes are reset to zero, as `tool lightmaps` does).
+    /// Lightmap = Lightmap Only: what `tool lightmaps` writes, so on a probe BSP its light probes are baked too (1.8.0; before, they kept values without bounced light).
     /// AoOnly (0.6.8 xc8) = no lighting is baked: the lightmap that is ALREADY in the tags (ours, the stock tool's or Bungie's) gets ambient occlusion added
     /// (capture for the geometry + the AO trace + ao_existing.py), then it is installed like any other bake (backup first).
     /// SeamStitch (1.5, EXPERIMENTAL) = no lighting is baked: the seams of the lightmap that is ALREADY in the tags are stitched (seam_stitch.py: no capture,
@@ -56,7 +56,7 @@ namespace H2GpuLightmapper.App
         public bool ReuseUnrecorded;
         public AoFallback AoFallback = AoFallback.Stop;
         /// <summary>Review fix (finding 9): installing without the light probes on a probe BSP (the map fell back to the tool
-        /// writer) resets the BSP's probes to zero; the CLI needs its own --probes-fallback install for that.</summary>
+        /// writer) leaves the BSP's probes unbaked (wrong values); the CLI needs its own --probes-fallback install for that.</summary>
         public AoFallback ProbesFallback = AoFallback.Stop;
         /// <summary>X2 Advanced settings "Keep PC responsive - Slower Bakes!" / CLI --responsive: every gpu_bake the plan builds gets
         /// -Responsive (the engine splits its GPU work into short pieces; the lightmap is identical, the bake takes longer). Default off:
@@ -71,13 +71,11 @@ namespace H2GpuLightmapper.App
             + "Use it only if a bake from the tags gives you trouble.";
         /// <summary>r31 (dev) CLI --no-overlap: the bake program starts only after the whole tags-only chain is done (no overlap with chain steps 21-23).</summary>
         public bool NoOverlap;
-        /// <summary>W2 (0.6.3) Advanced settings "2004 Exact Vertex Lighting?" / CLI --exact-vertex-lighting: every gpu_bake that writes the tags gets
-        /// -ExactVertexLighting (the direct writer re-runs the CPU's 7-probe per-vertex visibility gate, so vertex-lit records match the 2004 tool
-        /// more closely). 1.7.4: ON by default (window box checked, CLI --no-exact-vertex-lighting to turn off; never for Draft) after the gate went native: tag writer 9-11 s.</summary>
-        public bool ExactVertexLighting;
-        public const string ExactVertexLightingNote = "exact vertex lighting on";
-        public const string ExactVertexLightingLabel = "2004 Exact Vertex Lighting?";
-        public const string ExactVertexLightingTip = "On by default (1.7.4): vertex-lit objects get the 2004 tool's per-vertex visibility test, so they match the original tool more closely. Adds a few seconds to the tag writer. Not used by Draft Super.";
+        /// <summary>The tool's own per-vertex visibility gate (7 probes) for vertex-lit records: every gpu_bake that writes the tags gets -ExactVertexLighting.
+        /// 1.8.0: simply how the app bakes; there is no window option. Off only with the dev switch --no-exact-vertex-lighting (A/B tests). Draft Super runs
+        /// no such gate, so it does not matter there.</summary>
+        public bool ExactVertexLighting = true;
+        public const string ExactVertexLightingOffNote = "exact vertex lighting OFF (dev)";
         /// <summary>1.5 Advanced settings "Stitch lightmap seams (Experimental)" / CLI --stitch-seams: every gpu_bake that writes the tags gets -StitchSeams and
         /// the AO layer's stage (gpu_ao stage) gets --stitch-seams: the tag writer changes the texels next to lightmap seams (where two lightmap patches meet
         /// on a flat or gently curved surface) so both sides agree -- the hard straight lines a coarse lightmap shows there go away; shadows elsewhere keep
@@ -87,6 +85,18 @@ namespace H2GpuLightmapper.App
         public const string StitchSeamsLabel = "Stitch lightmap seams (Experimental)";
         public const string StitchSeamsTip = "Removes the hard straight lines where two lightmap patches meet on a flat surface by evening out the texels along the seam. Not the original tool's output.";
         public const string StitchSeamsNote = "seam stitch on (EXPERIMENTAL: the texels next to lightmap seams are changed so both sides agree; not the original tool's output)";
+        /// <summary>1.8.0 Advanced settings "Fewer lightmap seams (Experimental)" / CLI --low-seam-charts: the tags-only chain cuts the lightmap patches with our own
+        /// charter (proto\lowseam.py) instead of the original tool's: far fewer patches, so far fewer places where a seam can show. It exists only in the chain, so a
+        /// bake with it never falls back to the capture path or to the tool write-back (both use the tool's own patches): it stops instead and says so.
+        /// Differs from the original tool on purpose. Default off: nothing changes.</summary>
+        public bool LowSeamCharts;
+        public const string LowSeamLabel = "Fewer lightmap seams (Experimental)";
+        public const string LowSeamTip = "Cuts the map into fewer, larger lightmap patches than the original tool, so there are fewer seams. Not the original tool's layout, and big maps can need more lightmap pages. "
+                                         + "To add AO later with \"AO only\", tick \"Reuse existing capture\".";
+        public const string LowSeamNote = "fewer lightmap seams on (EXPERIMENTAL: our own lightmap patches instead of the original tool's)";
+        public const string LowSeamNotMap = LowSeamLabel + " is not available when baking from a .map file";
+        /// <summary>True when this bake makes a lightmap whose patches the option decides.</summary>
+        public bool LowSeamApplies { get { return LowSeamCharts && (Mode == BakeMode.Standard || Mode == BakeMode.Lightmap); } }
         /// <summary>1.7.2 Advanced settings "Also Write P8 Pallets?" / CLI --write-p8 (default OFF): every engine process of the bake (every Process step of the
         /// plan, and the tool write-back fallback) gets H2LM_WRITE_P8=1 in its environment; the tag writer (lm_tagwriter, run by gpu_bake / gpu_ao stage /
         /// the Draft writer, which inherit the variable) then writes the exact 8-bit palette (P8) copy of the lightmap. Off: nothing is added and the tag
@@ -188,7 +198,7 @@ namespace H2GpuLightmapper.App
         /// structure_bsps names. Without it (a 0.6.4 payload) AO and light probes stay refused for a BSP from another folder.</summary>
         public const string SplitBspMarker = "SPLIT_BSP_SUPPORT";
         public const string CrossFolderBspNoAoProbes = "this BSP lives in another folder than the scenario; ambient occlusion and light probes are not supported for it yet "
-            + "(only the lightmap is): untick Ambient occlusion and use Lightmap Only (CLI: --mode lightmap)";
+            + "(only the lightmap is): untick Ambient occlusion; a BSP with light probe points needs a build whose tools support it";
         public const string ResponsiveLabel ="Keep PC responsive - Slower Bakes!";
         public const string ResponsiveTip = "Splits the GPU work into short pieces so your desktop, videos and games stay smooth while it bakes. The lightmap is identical; the bake takes longer.";
 
@@ -242,11 +252,10 @@ namespace H2GpuLightmapper.App
             if (IsMapBake) r.Add(P + "baking from a .map is not available (use Super or Low).");
             if (Ao || Mode == BakeMode.AoOnly) r.Add(P + "ambient occlusion is not available (use Super or Low).");
             if (Mode == BakeMode.Probes || Mode == BakeMode.AoOnly || Mode == BakeMode.SeamStitch)
-                r.Add(P + "only the lightmap is baked: use the lightmap mode (--mode lightmap); light probes, AO-only and seam-stitch-only are not available.");
+                r.Add(P + "it bakes the lightmap with its light probes: use Lightmap Standard or Lightmap Only (--mode standard or lightmap); Lightprobes-only, AO-only and seam-stitch-only are not available.");
             if (CapturePath) r.Add(P + "the old capture path is not available (Draft always builds the capture from your tags).");
             if (ReuseCapture) r.Add(P + "an existing capture cannot be reused (Draft makes no capture of that kind).");
             if (NoOverlap) r.Add(P + "--no-overlap does not apply.");
-            if (ExactVertexLighting) r.Add(P + "2004 exact vertex lighting is not available (use Super).");
             if (SceneryPermutationFix) r.Add(P + "the scenery multi permutation fix is not available (use Super).");
             if (FillWideHoles) r.Add(P + "filling wide dark holes is not available (use Super).");
             if (RebakeHint) r.Add(P + "the re-bake speedup does not apply.");
@@ -412,6 +421,9 @@ namespace H2GpuLightmapper.App
                 if (DirectSamplesOptIn && (DirectSamples < DirectSamplesMin || DirectSamples > DirectSamplesMax)) e.Add("direct light samples must be " + DirectSamplesMin + " - " + DirectSamplesMax + " (got " + DirectSamples + ")");
             }
             else if (DirectSamplesGiven) e.Add(DirectSamplesNeedsCustom);
+            if (LowSeamApplies && CapturePath) e.Add(LowSeamLabel + " needs the bake from the tags: it cannot be combined with the old capture path");
+            if (LowSeamApplies && SceneryPermutationFix) e.Add(LowSeamLabel + " cannot be combined with " + SceneryPermutationFixLabel + " (that one needs the old capture path)");
+            if (LowSeamApplies && !Fixes) e.Add(LowSeamLabel + " needs the bake from the tags, which --dev-no-fixes switches off");
             if (Mode == BakeMode.AoOnly && !Ao) e.Add("AO only adds ambient occlusion: AO must be on");
             if (AoForce && Mode != BakeMode.AoOnly) e.Add("--force is only for --mode ao (apply AO again to a lightmap that already has it)");
             if (Mode == BakeMode.SeamStitch && Ao) e.Add("Seam stitch only changes the seams of the lightmap that is already in the tags: ambient occlusion cannot be added in the same run (run AO only separately)");
@@ -454,6 +466,7 @@ namespace H2GpuLightmapper.App
                 if (!(AoStrength >= AoStrengthMin && AoStrength <= AoStrengthMax)) e.Add(string.Format(CultureInfo.InvariantCulture, "AO strength must be {0} - {1} (got {2})", AoStrengthMin, AoStrengthMax, AoStrength));
                 if (!(AoExponent >= AoExponentMin && AoExponent <= AoExponentMax)) e.Add(string.Format(CultureInfo.InvariantCulture, "AO exponent must be {0} - {1} (got {2})", AoExponentMin, AoExponentMax, AoExponent));
             }
+            if (LowSeamCharts) e.Add(LowSeamNotMap);
             if (VistaOutGiven && !MapIsVista) e.Add(VistaOutNotVista);
             if (ReuseCapture) e.Add("a capture cannot be reused when baking from a .map (every .map bake makes a new capture in its own temporary copy)");
             if (Quality == Quality.Custom)
@@ -481,7 +494,7 @@ namespace H2GpuLightmapper.App
                 if (MapIsVista) m += "   Vista map: " + (VistaOut ? "result converted back to Vista" : "result stays an MCC map");
                 m += "   output " + Path.GetFileName(MapOutPath);
                 if (Responsive) m += "   responsive on";
-                if (ExactVertexLighting) m += "   exact vertex lighting on";
+                if (!ExactVertexLighting) m += "   " + ExactVertexLightingOffNote;
                 if (StitchSeams) m += "   seam stitch on (experimental)";
                 if (WriteP8) m += "   P8 palettes written";
                 if (SceneryPermutationFix) m += "   scenery multi permutation fix on";
@@ -503,8 +516,9 @@ namespace H2GpuLightmapper.App
             if (NoOverlap) s += "   no overlap";
             s += "   " + (StageOnly ? "stage only (no tags written)" : "install");
             if (Responsive) s += "   responsive on";
-            if (ExactVertexLighting) s += "   exact vertex lighting on";
+            if (!ExactVertexLighting && !IsDraft) s += "   " + ExactVertexLightingOffNote;
             if (StitchSeams && !IsSeamStitchOnly) s += "   seam stitch on (experimental)";
+            if (LowSeamApplies) s += "   fewer seams on (experimental)";
             if (WriteP8) s += "   P8 palettes written";
             if (SceneryPermutationFix) s += "   scenery multi permutation fix on";
             if (FillWideHoles) s += "   wide hole fill on";

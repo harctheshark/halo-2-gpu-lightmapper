@@ -31,6 +31,9 @@ namespace H2GpuLightmapper.Tests
             yield return T("unit: after our install only the .scenario line is restamped; other changes keep warning", Restamp);
             yield return T("unit 0.6.6: reuse gate is content-aware (identical re-save ignored, old records keep mtime) and relevance-aware (only bake-relevant changes ask)", ReuseContent066);
             yield return T("unit 0.6.6: relevance = scenario folder / BSP / scenery-shader-light-sky tags / the bitmaps + render_models the tag-reference walk reaches", Relevance066);
+            yield return T("unit 1.8.0: reuse check follows the scenario's resource files into other folders, and what is placed only there; other maps' resource files do not ask", ReuseResources180);
+            yield return T("unit 1.8.0: a capture made with other capture code (or before 1.8.0) is refused; the id follows chain / hook / engine scripts / tag writer only", ReuseCaptureCode180);
+            yield return T("unit 1.8.0: quality fallbacks (directions, texture, probes, constants, unknown chain warnings) are recognised, one warning each, and summed up", QualityWarnings180);
             yield return T("unit: history + Custom ETA scaling", HistoryEta);
             yield return T("unit: map-query result parsing", MapQueryParse);
             yield return T("unit 1.0: map query: empty instanced geometry (emptyInstances / clusters / bspError parsed, absent in an old result, never part of Ok) + the warning texts (0 / 1 / 6 names, 1 cluster vs many)", MapQueryEmptyInstances);
@@ -58,7 +61,7 @@ namespace H2GpuLightmapper.Tests
 
         private static void X2Responsive()
         {
-            var o = BakeOptions.Defaults(); o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
+            var o = BakeOptions.Defaults(); o.ExactVertexLighting = false /* the base argv; the default adds one switch, see GpuBakeArgs */; o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
             Assert.Eq(false, o.Responsive, "default: unticked");
             Assert.True(!o.Summary().Contains("responsive"), "unticked: the summary says nothing");
             var six = GpuLimits.Compute(6L << 30, "t", 0);                 // -MaxCallsPerPart and -BufCapMB present
@@ -93,8 +96,6 @@ namespace H2GpuLightmapper.Tests
             // the labels the window shows
             Assert.Eq("Keep PC responsive - Slower Bakes!", BakeOptions.ResponsiveLabel, "label");
             Assert.Eq("Splits the GPU work into short pieces so your desktop, videos and games stay smooth while it bakes. The lightmap is identical; the bake takes longer.", BakeOptions.ResponsiveTip, "tooltip");
-            Assert.Eq("2004 Exact Vertex Lighting?", BakeOptions.ExactVertexLightingLabel, "placeholder label");
-            Assert.Eq("On by default (1.7.4): vertex-lit objects get the 2004 tool's per-vertex visibility test, so they match the original tool more closely. Adds a few seconds to the tag writer. Not used by Draft Super.", BakeOptions.ExactVertexLightingTip, "tooltip");
         }
 
         // ------------------------------------------------------------------ Scenery Multi Permutation Fix (Experimental Improvement)
@@ -270,8 +271,8 @@ namespace H2GpuLightmapper.Tests
         private static void W2ExactVertex()
         {
             var o = BakeOptions.Defaults(); o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
-            Assert.Eq(false, o.ExactVertexLighting, "default: unticked");
-            Assert.True(!o.Summary().Contains("exact vertex"), "unticked: the summary says nothing");
+            Assert.Eq(true, o.ExactVertexLighting, "1.8.0: always on");
+            Assert.True(!o.Summary().Contains("exact vertex"), "on is simply how it bakes: the summary says nothing");
             var six = GpuLimits.Compute(6L << 30, "t", 0);
             int combos = 0;
             foreach (var lim in new GpuLimits[] { null, GpuLimits.Compute(25310527488L, "t", 0), six })
@@ -293,17 +294,15 @@ namespace H2GpuLightmapper.Tests
             o.ExactVertexLighting = false; o.Responsive = false; o.Quality = Quality.Super;
             Assert.Seq(new[] { "-Scenario", @"scenarios\multi\cyclotron\cyclotron", "-Bsp", "cyclotron", "-Worker", "200", "-Quality", "super", "-WriteBack", "-SceneryFix", "-PluckerFix", "-WriteBackMode", "direct" },
                        BakePlanner.GpuBakeArgs(o, 200, true, false), "unticked production argv (byte-identical to 0.6.2)");
+            Assert.Contains(o.Summary(), "exact vertex lighting OFF (dev)", "only the dev switch-off is named");
             o.ExactVertexLighting = true;
-            Assert.Contains(o.Summary(), "exact vertex lighting on", "the summary says so");
             var a = P("--h2ek", @"C:\H2", "--scenario", "s", "--bsp", "b", "--exact-vertex-lighting");
             var co = CliMain.BakeOptionsFrom(a);
             Assert.Eq(0, a.Errors.Count, "no errors: " + string.Join("; ", a.Errors));
             Assert.Eq(true, co.ExactVertexLighting, "--exact-vertex-lighting");
             Assert.Eq(false, co.Responsive, "independent of --responsive");
             Assert.Eq(true, CliMain.BakeOptionsFrom(P("--h2ek", @"C:\H2", "--scenario", "s", "--bsp", "b")).ExactVertexLighting, "1.7.4: absent = on");
-            Assert.Eq("exact vertex lighting on", BakeOptions.ExactVertexLightingNote, "plan note text");
-            Assert.Eq("2004 Exact Vertex Lighting?", BakeOptions.ExactVertexLightingLabel, "label");
-            Assert.Eq("On by default (1.7.4): vertex-lit objects get the 2004 tool's per-vertex visibility test, so they match the original tool more closely. Adds a few seconds to the tag writer. Not used by Draft Super.", BakeOptions.ExactVertexLightingTip, "tooltip (no '(coming in a later build)')");
+            Assert.True(!CliMain.Usage.Contains("exact-vertex-lighting"), "the usage text no longer offers it");
         }
 
         private static void W2RunFolders()
@@ -357,7 +356,7 @@ namespace H2GpuLightmapper.Tests
         {
             const long D = 25310527488L;                 // the RTX 4090's dedicated_video_memory
             const long GiB = 1L << 30;
-            var o = BakeOptions.Defaults(); o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
+            var o = BakeOptions.Defaults(); o.ExactVertexLighting = false /* the base argv; the default adds one switch, see GpuBakeArgs */; o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
             var plain = GpuLimits.Compute(D, "t", 0);
             // ---- 'normal' (other programs <= 3 GiB): exactly today's limits, notes and argv, on every card size
             foreach (long other in new long[] { 0, 1 * GiB, 2 * GiB, 3 * GiB, 3 * GiB - 1 })
@@ -669,9 +668,11 @@ namespace H2GpuLightmapper.Tests
 
         private static void GpuBakeArgs()
         {
-            var o = BakeOptions.Defaults(); o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
+            var o = BakeOptions.Defaults(); o.ExactVertexLighting = false /* the base argv; the default adds one switch, see GpuBakeArgs */; o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
             Assert.Seq(new[] { "-Scenario", @"scenarios\multi\cyclotron\cyclotron", "-Bsp", "cyclotron", "-Worker", "200", "-Quality", "super", "-WriteBack", "-SceneryFix", "-PluckerFix", "-WriteBackMode", "direct" },
                        BakePlanner.GpuBakeArgs(o, 200, true, false), "production install argv");
+            var od = BakeOptions.Defaults(); od.ScenarioRel = o.ScenarioRel; od.Bsp = o.Bsp;
+            Assert.Seq(BakePlanner.GpuBakeArgs(o, 200, true, false).Concat(new[] { "-ExactVertexLighting" }).ToList(), BakePlanner.GpuBakeArgs(od, 200, true, false), "1.8.0 default = the base argv + -ExactVertexLighting");
             o.Quality = Quality.Low;
             Assert.Seq(new[] { "-Scenario", @"scenarios\multi\cyclotron\cyclotron", "-Bsp", "cyclotron", "-Worker", "201", "-Quality", "low", "-SkipCapture", "-SceneryFix", "-PluckerFix", "-WriteBackMode", "direct" },
                        BakePlanner.GpuBakeArgs(o, 201, false, true), "low stage-only reuse argv");
@@ -720,7 +721,7 @@ namespace H2GpuLightmapper.Tests
         private static void X1Limits()
         {
             const long GB24 = 25310527488L;             // the RTX 4090's gpucheck figure (dedicated_video_memory)
-            var o = BakeOptions.Defaults(); o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
+            var o = BakeOptions.Defaults(); o.ExactVertexLighting = false /* the base argv; the default adds one switch, see GpuBakeArgs */; o.ScenarioRel = @"scenarios\multi\cyclotron\cyclotron"; o.Bsp = "cyclotron";
             // ---- 24 GB: nothing is passed, the argv is byte-for-byte the production one
             var big = GpuLimits.Compute(GB24, "t", 0);
             Assert.Eq(0L, big.MaxCallsPerPart, "24 GB: no -MaxCallsPerPart");
@@ -765,7 +766,7 @@ namespace H2GpuLightmapper.Tests
             Assert.True(!GpuLimits.CheckProbes(281).Batched && GpuLimits.CheckProbes(11).Batches == 1, "281 and below: one pass");
             Assert.Contains(GpuLimits.CheckProbes(300).Message, "2 batches", "the notice names the batch count");
             Assert.Contains(GpuLimits.CheckProbes(1025).Message, "at most 1,024", "the refusal names Halo 2's limit");
-            Assert.Contains(GpuLimits.CheckProbes(1025).Message, "--mode lightmap", "the refusal names the alternative");
+            Assert.Contains(GpuLimits.CheckProbes(1025).Message, "Remove some light probe points", "the refusal says what to do");
             Assert.True(!GpuLimits.CheckProbes(270).Marginal && GpuLimits.CheckProbes(271).Marginal && !GpuLimits.CheckProbes(271).Refuse, "marginal band = the last 11 points (271-281)");
             // ---- gpucheck JSON: the default adapter's dedicated memory (never the software adapter)
             string js = "{\"adapters\":[{\"luid\":\"0:1\",\"software\":true,\"dedicated_video_memory\":0},{\"luid\":\"0:2\",\"software\":false,\"dedicated_video_memory\":" + GB24
@@ -950,6 +951,95 @@ namespace H2GpuLightmapper.Tests
             // the walk failed (no scenario readable): every bitmap / render_model counts
             var c2 = TagRelevanceCtx.Build(root, @"scenarios\nope\x", "m", fp.Lines.Select(TagsFingerprint.KeyOf));
             Assert.True(c2.Used == null && c2.IsRelevant(@"bitmaps\unused.bitmap"), "no walk -> all bitmaps relevant (0.6.5 behaviour)");
+        }
+
+        private static void ReuseResources180()
+        {
+            string root = Path.Combine(C.Sb.Dir("unit_res180"), "H2");
+            string t = Path.Combine(root, "tags");
+            var L1 = System.Text.Encoding.GetEncoding(28591);
+            Action<string, string[]> tag = (rel, refs) =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(t, rel)));
+                File.WriteAllBytes(Path.Combine(t, rel), L1.GetBytes("HEAD\0" + string.Concat(refs.Select(r => "\x01" + r + "\0")) + "tail"));
+            };
+            tag(@"scenarios\copy\copy.scenario", new[] { @"scenarios\copy\copy", @"scenarios\orig\resources\orig" });
+            tag(@"scenarios\copy\copy.scenario_structure_bsp", new string[0]);
+            tag(@"scenarios\orig\resources\orig.scenario_scenery_resource", new[] { @"scenery\b\b" });
+            tag(@"scenarios\orig\resources\orig.scenario_ai_resource", new string[0]);
+            tag(@"scenarios\else\resources\else.scenario_scenery_resource", new[] { @"scenery\c\c" });
+            foreach (var n in new[] { "b", "c" })
+            {
+                tag(@"scenery\" + n + @"\" + n + ".scenery", new[] { @"scenery\" + n + @"\" + n });
+                tag(@"scenery\" + n + @"\" + n + ".model", new[] { @"scenery\" + n + @"\" + n });
+                tag(@"scenery\" + n + @"\" + n + ".render_model", new string[0]);
+            }
+            var fp = TagsFingerprint.Compute(root, TagSet.For(root, @"scenarios\copy\copy", "copy"));
+            var ctx = TagRelevanceCtx.Build(root, @"scenarios\copy\copy", "copy", fp.Lines.Select(TagsFingerprint.KeyOf));
+            Assert.True(ctx.Used != null && ctx.Resources != null, "the walk ran");
+            Assert.True(ctx.IsRelevant(@"scenarios\orig\resources\orig.scenario_scenery_resource"), "the resource file in another folder that the scenario uses");
+            Assert.True(ctx.IsRelevant(@"scenery\b\b.render_model"), "a model placed only through it");
+            Assert.True(!ctx.IsRelevant(@"scenarios\orig\resources\orig.scenario_ai_resource"), "its AI resource: not relevant");
+            Assert.True(!ctx.IsRelevant(@"scenarios\else\resources\else.scenario_scenery_resource") && !ctx.IsRelevant(@"scenery\c\c.render_model"), "another map's resource file and its model: not relevant");
+            var c2 = TagRelevanceCtx.Build(root, @"scenarios\nope\x", "m", fp.Lines.Select(TagsFingerprint.KeyOf));
+            Assert.True(c2.IsRelevant(@"scenarios\else\resources\else.scenario_scenery_resource"), "no walk -> every resource file counts");
+        }
+
+        private static void ReuseCaptureCode180()
+        {
+            Func<string, string, H2GpuLightmapper.Core.Payload.PayloadComponent> inst = (changed, md5) => new H2GpuLightmapper.Core.Payload.PayloadComponent
+            {
+                Files = new[] { "tagchain/proto/a.py", "osoyoos/H2ToolHooks.dll", "engine_v373/sky_gate.py", "engine_v373/v043-tagwriter/lmw_skeleton.py", "_research/ao/gpu_ao.py", "engine_v373/v041-fullgpu/fullgpu.exe" }
+                    .Select(p => new H2GpuLightmapper.Core.Payload.PayloadFile { Path = p, Md5 = p == changed ? md5 : "00" }).ToList()
+            };
+            string b = CaptureIdentity.CaptureCodeId(inst(null, null));
+            Assert.True(!string.IsNullOrEmpty(b) && CaptureIdentity.CaptureCodeId(inst("x", "11")) == b, "stable");
+            foreach (var p in new[] { "tagchain/proto/a.py", "osoyoos/H2ToolHooks.dll", "engine_v373/sky_gate.py", "engine_v373/v043-tagwriter/lmw_skeleton.py" })
+                Assert.True(CaptureIdentity.CaptureCodeId(inst(p, "11")) != b, "follows " + p);
+            Assert.Eq(b, CaptureIdentity.CaptureCodeId(inst("_research/ao/gpu_ao.py", "11")), "AO is not capture code");
+            Assert.Eq(null, CaptureIdentity.CaptureCodeId(null), "no payload");
+            TagSet set; string farm;
+            string root = Map066(C.Sb.Dir("unit_code180"), out set, out farm);
+            Func<TagsFingerprint> tags = () => TagsFingerprint.Compute(root, set);
+            Func<string, CaptureIdentity> id = c => { var i = Id(); i.AppVersion = "1.7.9"; if (c != null) i.Binaries[CaptureIdentity.CaptureCodeKey] = c; return i; };
+            Func<string, ReuseVerdict> eval = c => CaptureRecord.Evaluate(farm, id(c), @"scenarios\m\m\m", "m", false, tags);
+            Assert.Eq(null, CaptureRecord.Write(farm, id("aa"), @"scenarios\m\m\m", "m", 200, "r1", tags(), DateTime.Now), "record with the id");
+            Assert.True(eval("aa").Allowed, "same code: reusable");
+            var v = eval("bb");
+            Assert.True(!v.Allowed && v.Reason.Contains("1.7.9") && v.Reason.Contains("new capture"), "other code: refused, says why: " + v.Reason);
+            Assert.Eq(null, CaptureRecord.Write(farm, id(null), @"scenarios\m\m\m", "m", 200, "r2", tags(), DateTime.Now), "an older record without the id");
+            v = eval("bb");
+            Assert.True(!v.Allowed && v.Reason.Contains("different code"), "older record: refused: " + v.Reason);
+        }
+
+        private static void QualityWarnings180()
+        {
+            var d = QualityWarning.Detect("      *** shared-edge direction pooling unavailable (OSError: no edgepool) -- vertdir.bin lookup used");
+            Assert.True(d != null && d.Kind == "directions" && !d.FromChain, "directions");
+            Assert.Eq("OSError: no edgepool", d.Detail, "the reason");
+            var d2 = QualityWarning.Detect("*** shared-edge direction pooling unavailable (RuntimeError: exit (3)) -- vertdir.bin lookup used");
+            Assert.Eq("RuntimeError: exit (3)", d2.Detail, "brackets in the reason");
+            Assert.Eq(d.Key, d2.Key, "one warning per run");
+            var x = QualityWarning.Detect("TAGCHAIN-WARN 05_lightproto: [bitmaps2d] *** re-processed bitmap group NOT modelled (type 1, keyed plate False, held format 10): C:\\k\\tags\\a (b)\\wall.bitmap -- its tag pixels are decoded instead, which is NOT what the tool holds");
+            Assert.True(x != null && x.Kind == "texture" && x.FromChain && x.Detail == "C:\\k\\tags\\a (b)\\wall.bitmap", "chain texture: " + (x == null ? "null" : x.Detail));
+            var y = QualityWarning.Detect("TAGCHAIN-WARN 07_x: [bitmaps2d] *** re-processed bitmap group NOT modelled (bitmaps 2, 8x8 vs plate 9x9, blur 0): D:\\t\\floor.bitmap -- its tag pixels are decoded instead, which is NOT what the tool holds");
+            Assert.True(y.Key != x.Key, "another texture is another warning");
+            var p = QualityWarning.Detect("WARNING: lightenv_shadow.exe not found: the point / spot light near-point terms are LEFT OUT of the probes");
+            Assert.True(p != null && p.Kind == "probes", "probes");
+            var k = QualityWarning.Detect("      CULLMARK: could not read the root constants of C:\\a.tag (bad) -- defaults 1.0 / 0.0 / 4.5");
+            Assert.True(k != null && k.Kind == "constants", "constants");
+            var pa = QualityWarning.Detect("[tagwriter    1.2s] *** WARNING: no scenario found: the \"lightmaps smooth palettes with neighbors\" flag is unknown, palettes built without it");
+            Assert.True(pa != null && pa.Kind == "palettes" && QualityWarning.Detect(QualityWarning.WarningText(pa)) == null && QualityWarning.Summary(new[] { pa }).Count == 1, "palettes");
+            var o = QualityWarning.Detect("TAGCHAIN-WARN 09_y: *** something new");
+            Assert.True(o != null && o.Kind == "other", "unknown chain warning");
+            foreach (var s in new[] { null, "", "TAGCHAIN-STEP 05 0 1.2", "*** something new", "[main] sun: this map has no sun, so there is nothing to do (normal)" })
+                Assert.True(QualityWarning.Detect(s) == null, "not a quality warning: " + s);
+            foreach (var w in new[] { d, x, p, k, o })
+                Assert.True(QualityWarning.Detect(QualityWarning.WarningText(w)) == null && QualityWarning.Detect("*** " + QualityWarning.WarningText(w)) == null, "own text ignored: " + w.Kind);
+            var sum = QualityWarning.Summary(new[] { o, x, y, p, d, k });
+            Assert.Eq(4, sum.Count, "directions, textures, probes, constants; the unknown one is in the log only: " + string.Join(" | ", sum));
+            Assert.True(sum.Any(z => z.Contains("2 textures are")), "two textures in one sentence");
+            Assert.Eq(0, QualityWarning.Summary(new QualityWarningInfo[0]).Count, "a clean bake says nothing");
         }
 
         private static void ReuseContent066()

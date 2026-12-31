@@ -108,8 +108,14 @@ namespace H2GpuLightmapper.Tests
             var ps = Plan(Payload, r, std.Concat(new[] { "--scenery-permutation-fix" }).ToArray());
             Assert.Eq(false, ps.Bool("singleCapture"), "scenery permutation fix: two captures");
             Assert.Eq(201L, ps.Long("probeWorker"), "probe worker 201 there");
-            // no probes -> nothing changes: Lightmap Only on the probe BSP, Standard on a BSP without points
-            foreach (var ex in new[] { new[] { "--scenario", Tri, "--bsp", "triplicate", "--probe-points", "11", "--mode", "lightmap" }, new[] { "--scenario", Cyc, "--bsp", "cyclotron" } })
+            // 1.8.0: Lightmap Only on the probe BSP bakes the probes the same way (one capture)
+            var pl = Plan(Payload, r, std.Concat(new[] { "--mode", "lightmap" }).ToArray());
+            Assert.Eq(true, pl.Bool("singleCapture"), "Lightmap Only on a probe BSP: single capture");
+            Assert.Seq(Steps(p).Select(s => s.Str("id")).ToList(), Steps(pl).Select(s => s.Str("id")).ToList(), "Lightmap Only: the same steps");
+            Assert.Seq(ga, Args(Step(pl, "gpu-bake")), "Lightmap Only: the same lightmap argv");
+            Assert.Eq("1", EnvOf(Step(pl, "gpu-bake"), "GPULM_SKY_HI"), "Lightmap Only: the capture is made probe-ready");
+            // no probes -> nothing changes: both modes on a BSP without points
+            foreach (var ex in new[] { new[] { "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap" }, new[] { "--scenario", Cyc, "--bsp", "cyclotron" } })
             {
                 var pn = Plan(Payload, r, ex);
                 Assert.Eq(false, pn.Bool("singleCapture"), "no probe path: not single (" + string.Join(" ", ex) + ")");

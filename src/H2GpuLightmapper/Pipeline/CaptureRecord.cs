@@ -41,6 +41,10 @@ namespace H2GpuLightmapper.Pipeline
         /// permutation pick in phase 1, so a capture is reusable only by a bake with the same setting). Never set for the probe worker's own capture
         /// (it is made by gpu_lightprobes, which does not get the switch). A record without the key counts as false.</summary>
         public bool SceneryPermutationFix;
+        /// <summary>1.8.0 "Fewer lightmap seams": the lightmap patches in the capture are our own charter's, not the original tool's, so a capture is reusable only by a
+        /// bake with the same setting. null = not compared (the probe worker, and AO only: that one needs the installed lightmap's patches, whichever they are, and
+        /// checks them itself). A record without the key counts as false.</summary>
+        public bool? LowSeamCharts;
         /// <summary>name -> md5 (null when unknown): estimatorDll, fullgpu, gpuBake, toolFast, boundsDb.</summary>
         public SortedDictionary<string, string> Binaries = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
@@ -54,6 +58,7 @@ namespace H2GpuLightmapper.Pipeline
                 AppVersion = m == null ? null : m.AppVersion,
                 Guarded = o.Quality == App.Quality.Custom ? (bool?)(gpuBakeRel == InstLayout.GpuBakeCustom) : null,
                 SceneryPermutationFix = o.SceneryPermutationFix && !skyHi,
+                LowSeamCharts = skyHi || o.Mode == BakeMode.AoOnly ? null : (bool?)o.LowSeamCharts,
             };
             var inst = m == null ? null : m.InstComponent;
             Func<string, string> md5Of = rel => inst == null ? null : inst.Find(rel) == null ? null : inst.Find(rel).Md5.ToLowerInvariant();
@@ -65,7 +70,24 @@ namespace H2GpuLightmapper.Pipeline
             // SF1: the Scenery Fix Dependencies database under its own name (the legacy one above stays recorded too). A record written
             // before this key existed is compared on boundsDb only (see Evaluate), so old captures are not invalidated for nothing.
             id.Binaries[SceneryFixKey] = Md5OrNull(Path.Combine(root, "SceneryFixDependencies.db"));
+            id.Binaries[CaptureCodeKey] = CaptureCodeId(inst);
             return id;
+        }
+
+        /// <summary>1.8.0: the Binaries key of <see cref="CaptureCodeId"/>. Unlike the scenery database key, a record WITHOUT it is refused: it was made before
+        /// 1.8.0, by code this app cannot name.</summary>
+        public const string CaptureCodeKey = "captureCode";
+        private static readonly System.Text.RegularExpressions.Regex CaptureCode = new System.Text.RegularExpressions.Regex(
+            @"^(tagchain/|osoyoos/|engine_(v373|custom)/(v043-tagwriter/|[^/]+\.py$))", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>1.8.0: one md5 over the shipped files (path + md5) that make a capture folder beside the programs named above: the tags-only chain, the capture's
+        /// hook DLLs, the engines' own scripts (sky_gate.py, build_sky_gpu.py ...), and the tag writer modules used for the skeleton. Null without a payload.</summary>
+        public static string CaptureCodeId(PayloadComponent inst)
+        {
+            if (inst == null || inst.Files == null) return null;
+            var l = inst.Files.Where(f => CaptureCode.IsMatch(f.Path))
+                              .Select(f => f.Path.ToLowerInvariant() + " " + (f.Md5 ?? "").ToLowerInvariant()).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            return l.Count == 0 ? null : SafeFs.Md5Hex(Encoding.UTF8.GetBytes(string.Join("\n", l)));
         }
 
         /// <summary>The Binaries key of SceneryFixDependencies.db's md5.</summary>
@@ -155,7 +177,7 @@ namespace H2GpuLightmapper.Pipeline
                 .Add("quality", id.Quality).Add("photons", id.Photons).Add("mcSamples", id.Mc).Add("skyHi", id.SkyHi)
                 .Add("fixes", new JObj().Add("plucker", id.Plucker).Add("scenery", id.Scenery))
                 .Add("appVersion", id.AppVersion).Add("guarded", id.Guarded.HasValue ? (object)id.Guarded.Value : null)
-                .Add("sceneryPermutationFix", id.SceneryPermutationFix).Add("binaries", bin)
+                .Add("sceneryPermutationFix", id.SceneryPermutationFix).Add("lowSeamCharts", id.LowSeamCharts == true).Add("binaries", bin)
                 .Add("captureId", new JObj().Add("soup_crc32", crc).Add("md5", cidMd5))
                 .Add("tags", tags == null ? null : new JObj().Add("file", TagsFileName).Add("files", (long)tags.Count).Add("md5", tags.Md5).Add("hashed", (long)tags.HashedCount));
             SafeFs.WriteAllTextAtomic(PathIn(outDir), Json.Write(j, true));
@@ -257,6 +279,10 @@ namespace H2GpuLightmapper.Pipeline
                 return Refuse(v, want.SceneryPermutationFix
                     ? "the capture was made without \"" + BakeOptions.SceneryPermutationFixLabel + "\", which needs its own capture (the engine records the tool's shape pick while capturing)"
                     : "the capture was made with \"" + BakeOptions.SceneryPermutationFixLabel + "\"; this bake has it off");
+            if (want.LowSeamCharts.HasValue && (j.Bool("lowSeamCharts") == true) != want.LowSeamCharts.Value)
+                return Refuse(v, want.LowSeamCharts.Value
+                    ? "the capture was made without \"" + BakeOptions.LowSeamLabel + "\", which needs its own capture"
+                    : "the capture was made with \"" + BakeOptions.LowSeamLabel + "\"; this bake has it off");
             var bin = j.Obj("binaries") ?? new JObj();
             var diff = new List<string>();
             foreach (var kv in want.Binaries)
@@ -266,6 +292,9 @@ namespace H2GpuLightmapper.Pipeline
             }
             if (diff.Count > 0)
             {
+                if (diff.Count == 1 && diff[0] == CaptureIdentity.CaptureCodeKey)
+                    return Refuse(v, "the capture was made by " + (string.IsNullOrEmpty(j.Str("appVersion")) ? "another version" : "version " + j.Str("appVersion"))
+                                     + ", which captures with different code than this version -- bake with a new capture");
                 bool dbOnly = diff.All(d => d == "boundsDb" || d == CaptureIdentity.SceneryFixKey);
                 return Refuse(v, dbOnly ? "the Scenery Fix Dependencies database changed since the capture (" + string.Join(", ", diff) + "): its models were captured with the old one -- bake with a new capture"
                                         : "the engine changed since the capture (" + string.Join(", ", diff) + ")");

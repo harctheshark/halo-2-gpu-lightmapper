@@ -225,7 +225,7 @@ namespace H2GpuLightmapper.Pipeline
                 .Add("options", new JObj().Add("root", o.Root).Add("scenario", o.ScenarioRel).Add("bsp", o.Bsp).Add("bspRel", o.BspRel).Add("quality", o.QualityToken)
                     .Add("photons", o.Quality == Quality.Custom ? (object)o.Photons : null).Add("rays", o.Quality == Quality.Custom ? (object)(long)o.Rays : null)
                     .Add("mode", o.ModeToken).Add("ao", o.Ao).Add("aoStrength", o.AoStrength).Add("aoExponent", o.AoExponent).Add("aoTag", o.Ao ? o.AoTag : null).Add("aoForce", o.AoForce)
-                    .Add("reuseCapture", o.ReuseCapture).Add("install", !o.StageOnly).Add("fixes", o.Fixes).Add("responsive", o.Responsive).Add("exactVertexLighting", o.ExactVertexLighting).Add("stitchSeams", o.StitchSeams).Add("writeP8", o.WriteP8).Add("sceneryPermutationFix", o.SceneryPermutationFix).Add("fillWideHoles", o.FillWideHoles).Add("forceCompat", o.ForceCompat)
+                    .Add("reuseCapture", o.ReuseCapture).Add("install", !o.StageOnly).Add("fixes", o.Fixes).Add("responsive", o.Responsive).Add("exactVertexLighting", o.ExactVertexLighting).Add("stitchSeams", o.StitchSeams).Add("lowSeamCharts", o.LowSeamCharts).Add("writeP8", o.WriteP8).Add("sceneryPermutationFix", o.SceneryPermutationFix).Add("fillWideHoles", o.FillWideHoles).Add("forceCompat", o.ForceCompat)
                     .Add("guarded", CustomGuarded.HasValue ? (object)CustomGuarded.Value : null))
                 .Add("root", Root).Add("work", Work).Add("inst", InstDir).Add("slotBase", SlotBase).Add("runDir", RunDir).Add("runDirPredicted", RunDirPredicted)
                 .Add("py", Rt == null ? null : Rt.PyExe).Add("engine", Engine)
@@ -268,12 +268,13 @@ namespace H2GpuLightmapper.Pipeline
             sb.AppendLine("  workers   " + (Worker.HasValue ? "farm_w" + Worker.Value.ToString("D2", CultureInfo.InvariantCulture) + (WorkerNote != null ? " (" + WorkerNote + ")" : "") : "-")
                           + "   probe " + (ProbeWorker.HasValue ? "farm_w" + ProbeWorker.Value.ToString("D2", CultureInfo.InvariantCulture) + (ProbeWorkerNote != null ? " (" + ProbeWorkerNote + ")" : "") : SingleCapture ? "the lightmap worker (one capture)" : "-"));
             sb.AppendLine("  probes    " + ProbePoints + " point(s)" + (ProbePointsAssumed ? " ASSUMED (dry run: pass --probe-points N; a real run queries the scenario)" : "")
-                          + (ProbePath ? " -> light probes are baked" : " -> no light probes"));
+                          + (ProbePath ? " -> light probes are baked" : ProbePoints > 0 ? " -> not baked in this mode" : " -> no light probes"));
             if (Limits != null && Limits.VramBytes.HasValue)
                 sb.AppendLine("  gpu mem   " + (Limits.VramBytes.Value / 1048576L).ToString("N0", CultureInfo.InvariantCulture) + " MiB (" + Limits.Source + ") -> "
                               + (Limits.Changes ? "gpu_bake gets" + (Limits.MaxCallsPerPart > 0 ? " -MaxCallsPerPart " + Limits.MaxCallsPerPart : "") + (Limits.BufCapMB > 0 ? " -BufCapMB " + Limits.BufCapMB : "") : "nothing extra (the production argv)"));
             if (Captureless != null && Captureless.Modern)
-                sb.AppendLine("  draft     the tags-only chain (" + Captureless.Driver + " --modern), then " + DraftModernPt + " (DirectX ray tracing: " + DraftDxrNote + "), build_vertdir, the direct tag writer; no tool capture, no bake program");
+                sb.AppendLine("  draft     the tags-only chain (" + Captureless.Driver + (ProbePath ? "" : " --modern") + "), then " + DraftModernPt + " (DirectX ray tracing: " + DraftDxrNote + "), build_vertdir, the direct tag writer; no tool capture, "
+                              + (ProbePath ? "the bake program for the light probes only" : "no bake program"));
             else if (Captureless != null)
                 sb.AppendLine("  capture   " + (Captureless.Use ? "from the tags (tags-only chain " + Captureless.Driver + ", then the bake program with -SkipCapture" + (Captureless.Overlap ? "; it starts at chain step 20" : "") + "); if the chain refuses or fails: the capture path"
                                                                  : "the capture path (" + Captureless.Why + ")"));

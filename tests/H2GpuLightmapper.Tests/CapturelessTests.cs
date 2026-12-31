@@ -43,7 +43,7 @@ namespace H2GpuLightmapper.Tests
             Assert.Contains(TagChain.RouteWhyNot(c, false, none) ?? "", "old capture path", "--capture-path: the capture path");
             var r = BakeOptions.Defaults(); r.ReuseCapture = true;
             Assert.True(TagChain.RouteWhyNot(r, false, none) != null, "reuse: no new capture");
-            foreach (var set in new Action<BakeOptions>[] { x => x.ExactVertexLighting = true, x => x.StitchSeams = true, x => x.SceneryPermutationFix = true, x => x.FillWideHoles = true, x => x.Fixes = false })
+            foreach (var set in new Action<BakeOptions>[] { x => x.StitchSeams = true, x => x.SceneryPermutationFix = true, x => x.FillWideHoles = true, x => x.Fixes = false })
             {
                 var x = BakeOptions.Defaults(); set(x);
                 Assert.True(TagChain.RouteWhyNot(x, false, none) != null, "an unproven option keeps the capture path: " + x.Summary());
@@ -52,7 +52,7 @@ namespace H2GpuLightmapper.Tests
             Assert.True(TagChain.RouteWhyNot(s, false, none) == null, "Keep PC responsive does not change the capture: the route stays");
             // 1.6.0: one switch per option; the release values are the proven set; Plucker fix OFF (dev) is NOT switchable (always the capture path)
             var all = RouteSwitches.Parse("all");
-            foreach (var set in new Action<BakeOptions>[] { x => x.Quality = Quality.Low, x => x.Ao = true, x => x.ExactVertexLighting = true, x => x.StitchSeams = true, x => x.SceneryPermutationFix = true, x => x.FillWideHoles = true })
+            foreach (var set in new Action<BakeOptions>[] { x => x.Quality = Quality.Low, x => x.Ao = true, x => x.StitchSeams = true, x => x.SceneryPermutationFix = true, x => x.FillWideHoles = true })
             {
                 var x = BakeOptions.Defaults(); set(x);
                 Assert.True(TagChain.RouteWhyNot(x, false, none) != null, "the release switches keep the option on the capture path");

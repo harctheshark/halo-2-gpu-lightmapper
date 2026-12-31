@@ -280,7 +280,7 @@ namespace H2GpuLightmapper.Pipeline
                 v.Refuse = true;
                 v.Message = "this BSP has " + points.ToString("N0", CultureInfo.InvariantCulture) + " light probe points; Halo 2 itself allows at most "
                             + HaloMaxProbePoints.ToString("N0", CultureInfo.InvariantCulture) + " per BSP, so the lightmap tag could not hold them. Nothing was started. "
-                            + "Remove some light probe points from the BSP, or bake with Lightmap Only (CLI: --mode lightmap), which resets this BSP's probes to zero like `tool lightmaps` does";
+                            + "Remove some light probe points from the BSP";
             }
             else if (v.MaxPoints > 0 && points > v.MaxPoints)
             {

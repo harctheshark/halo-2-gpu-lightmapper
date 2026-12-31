@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.8.0 (2026-12-30)
+
+Exe SHA-256 `1e304b0a5962f38c16fa231e7196b839b722a6dd9ac3c704907fecaea6ce361e` (28,630,528 bytes).
+
+Closer to the original tool. **Rebake to get these changes. Each level needs one new capture the first time.**
+
+- **Light directions near portal cuts** now match the original tool, so there are no more lines where rooms meet.
+- **AO bakes use the bake's own light directions.** Before, every AO bake used a rougher fallback.
+- **Lightmap Only and Draft Super now bake the light probes too.** On levels with light probes, lightmaps made with those modes stay
+  wrong until you bake them again.
+- **Scenery the original tool leaves out** (locked to an object that no longer exists) is no longer baked. Known case: the Earthcity intro BSP.
+- **Levels with tiny lightmap patches that cover no pixel** can now be baked.
+- **Lightmap sample points** are placed with the original tool's exact arithmetic, and slivers the tool leaves black stay black.
+  On cyclotron the texels we lit where the tool has black went from 55 to 25.
+- **Custom textures** that use the tool's fade or colour-bleed settings are processed as the tool does.
+- **A failed tool write-back** is now reported as a failure.
+- **Exact vertex lighting is no longer an option:** it is simply how the app bakes.
+- **New, experimental, off by default: Fewer lightmap seams** (Advanced). It cuts the level into fewer, larger lightmap patches
+  than the original tool. Not the original tool's layout.
+
+| Score against the original tool | 1.7.9 | 1.8.0 |
+|---|---|---|
+| Cyclotron lightmap | 99.9553% | 99.9611% |
+| Light probes (triplicate) | | 99.795% |
+| Cairo light probes, largest difference from the original tags | 25% (a bake from 26 December) | 0.9% |
+
+- **Checks.** Super, Draft, Low, AO, light probe, Custom and P8 bakes run and validate on gravemind, headlong, cyclotron, triplicate,
+  waterworks, Cairo, High Charity, street_sweeper and the Earthcity intro. Lightmap pictures change slightly from 1.7.9, as expected: the
+  new sample points also change which lightmap patches the tool's rule halves, so on some levels patches move to other places in the pages.
+  The average brightness of each page stays the same.
+
 ## 1.7.9 (2026-12-29)
 
 Exe SHA-256 `a713dee63b622663a8c3c459e82c341fc3d38895d9e72d6979c9a49cf5f0cd26` (28,584,448 bytes).

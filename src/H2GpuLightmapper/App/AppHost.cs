@@ -144,8 +144,8 @@ namespace H2GpuLightmapper.App
         /// <summary>Review fix (finding 14): the light-probe pipeline (Standard on a probe BSP, Lightprobes only) is release-gated
         /// on T4. V5 (gate T4): on when the payload carries the T4 proof for its own engine files (MANIFEST features.probes,
         /// written by the S1.9 builder only when tests\t4\results\T4_PROOF.json names the md5s it ships); dev overrides
-        /// --dev-probes / settings.json "devProbes": true. Off: Lightprobes is refused, Standard on a BSP with probe points is
-        /// refused (Lightmap Only, which resets the probes like `tool lightmaps`, stays available).</summary>
+        /// --dev-probes / settings.json "devProbes": true. Off: Lightprobes is refused, and so is
+        /// every lightmap bake of a BSP with probe points (without the probe pass its light probes would be wrong).</summary>
         public bool ProbesEnabled { get { string w; return Config.DevProbes || SettingFlag("devProbes") || (Manifest != null && Manifest.ProbesEnabled(out w)); } }
 
         /// <summary>Why light probes are off in this build (null when they are on).</summary>

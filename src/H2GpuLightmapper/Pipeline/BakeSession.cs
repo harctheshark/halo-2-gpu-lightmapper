@@ -34,8 +34,8 @@ namespace H2GpuLightmapper.Pipeline
         public PromptKind Kind;
         public string Title, Message;
         public List<string> Details = new List<string>();
-        /// <summary>InstallWithoutLayer: which layers the production write-back would drop (AO; the BSP's light probes, reset
-        /// to zero like `tool lightmaps`).</summary>
+        /// <summary>InstallWithoutLayer: which layers the production write-back would drop (AO; the BSP's light probes, which
+        /// are then not baked).</summary>
         public bool DropsAo, DropsProbes;
         public int ProbePoints;
     }
@@ -191,6 +191,26 @@ namespace H2GpuLightmapper.Pipeline
                 _stageWarnSeen.Add(w);
             }
             try { run.Warn(StageWarning.WarningText(w)); } catch (Exception) { }
+        }
+
+        /// <summary>1.8.0: quality fallbacks seen in this run (see <see cref="QualityWarning"/>): each gets a yellow line; the known ones are in the run summary too.</summary>
+        private readonly List<QualityWarningInfo> _qualitySeen = new List<QualityWarningInfo>();
+
+        public IList<string> QualityWarnings
+        {
+            get { lock (_lock) return QualityWarning.Summary(_qualitySeen); }
+        }
+
+        private void NoteQualityWarning(BakeRun run, string text)
+        {
+            var w = QualityWarning.Detect(text);
+            if (w == null) return;
+            lock (_lock)
+            {
+                if (_qualitySeen.Any(x => x.Key == w.Key)) return;
+                _qualitySeen.Add(w);
+            }
+            try { run.Warn(QualityWarning.WarningText(w)); } catch (Exception) { }
         }
 
         /// <summary>1.0: the map query found instanced geometry instances with no visible geometry (a % object holding only +portal faces). A warning,
@@ -660,10 +680,8 @@ namespace H2GpuLightmapper.Pipeline
             // ---- map query: probe points / environments (Standard, Lightprobes)
             // (0.6.4: also run, in any mode, to read the scenario's structure_bsps when the BSP's tag may be in another folder)
             bool needQuery = BakePlanner.NeedsMapQuery(_o);
-            // 1.4.0: a real Lightmap Only bake runs it too, ONLY for the instanced-geometry warning (an object that holds nothing but portal faces: the
-            // map bakes, the portals do not work). There it never refuses: a query that fails just skips the check.
-            bool warnOnly = !needQuery && !_bspFromScenario && !dry && _o.Mode == BakeMode.Lightmap;
-            if (needQuery || (_bspFromScenario && !dry) || warnOnly)
+            // 1.8.0: Lightmap Only needs it like Standard does (its light probes), so a query that fails refuses there too.
+            if (needQuery || (_bspFromScenario && !dry))
             {
                 if (dry)
                 {
@@ -675,12 +693,11 @@ namespace H2GpuLightmapper.Pipeline
                     var q = BakePlanner.MapQueryStep(_rt, _root, _o);
                     Say("  map query: " + q.CommandLine.Substring(0, Math.Min(160, q.CommandLine.Length)) + " ...");
                     _map = MapQuery.Run(q.FileName, q.Args, q.Cwd, _env);
-                    if (!_map.Ok && warnOnly) { Say("  map query: failed (" + (_map.Error ?? _map.PointsError) + ") -- the instanced-geometry check is skipped; the bake goes on"); _map = null; }
-                    else if (!_map.Ok) Refuse("the map query failed: " + (_map.Error ?? _map.PointsError));
+                    if (!_map.Ok) Refuse("the map query failed: " + (_map.Error ?? _map.PointsError));
                     NoteEmptyInstances(_map);       // 1.0: instanced geometry with no visible geometry: a warning only, the bake goes on
                     if (_bspFromScenario) ResolveBspFromScenario(_map);
                     NoteLightmapRef(_map);          // 1.4.2: a lightmap reference to another name / folder is repointed by the bake: say so, back the scenario up
-                    if (!needQuery) _map = null;       // Lightmap Only: the query only located the BSP; the probe / lightmap facts stay unread as before
+                    if (!needQuery) _map = null;       // AO only, Seam stitch only: the query only located the BSP
                 }
                 if (needQuery && !dry)
                 {
@@ -701,12 +718,10 @@ namespace H2GpuLightmapper.Pipeline
                 RefuseCrossFolderLayersFor(true);       // it is in another folder: AO / probes need the 0.6.5 drivers (the real run decides with the real probe count)
             }
             bool probes = BakePlanner.NeedsProbes(_o, _points);
-            if (_o.IsDraft && probes)
-                Refuse("Draft Super: this BSP has " + _points + " light probe point(s) and Draft Super does not bake light probes: use Lightmap Only (CLI: --mode lightmap), which resets this BSP's probes to zero like `tool lightmaps`, or bake it with Super.");
             RefuseCrossFolderLayers();
             if (probes && !_host.ProbesEnabled)
                 Refuse("this BSP has " + _points + " light probe point(s) and light probes are not released yet in this build (gated on T4, the engine_v373 re-validation: "
-                       + _host.ProbesWhy + "): use Lightmap Only, which resets this BSP's " + _points + " probes to zero like `tool lightmaps` (CLI: --mode lightmap); dev: --dev-probes");
+                       + _host.ProbesWhy + "). A lightmap baked without them would hold wrong light probes, so nothing was started; dev: --dev-probes");
             if (probes)
             {
                 // X1 item 4 (rc069_a2): the engine bakes more than ~281 points in exact batches; only Halo 2's own 1,024 per BSP is refused, HERE, before any bake, not at the end
@@ -720,7 +735,7 @@ namespace H2GpuLightmapper.Pipeline
             // probe pass reuses the lightmap bake's photon cast and lattice) when the engine has it. Not with the scenery permutation fix (its capture is
             // the lightmap's alone: the probe pass sees every shape, as before) and not with the dev opt-out. A REUSE bake can only do it on a lightmap
             // capture that was made probe-ready (decided below, once the lightmap worker is known).
-            _single = probes && _o.Mode == BakeMode.Standard && !_o.ProbeOwnCapture && !_o.SceneryPermutationFix && _host.SingleCaptureProbesWhy(_o) == null;
+            _single = probes && _o.Mode != BakeMode.Probes && (_o.IsDraft || (!_o.ProbeOwnCapture && !_o.SceneryPermutationFix && _host.SingleCaptureProbesWhy(_o) == null));      // Draft Super has one run folder and no other way
 
             // ---- workers (200-299; farm_w149 never)
             if (dry)
@@ -754,7 +769,8 @@ namespace H2GpuLightmapper.Pipeline
                 }
                 catch (SafetyException e) { Refuse(e.Message); }
             }
-            if (_single) Say("  light probes: baked on the lightmap worker's capture (one capture; the probe pass reuses the lightmap bake's photon cast and lattice)");
+            if (_single) Say(_o.IsDraft ? "  light probes: computed by the bake program at Super quality, on the run folder made from the tags"
+                                       : "  light probes: baked on the lightmap worker's capture (one capture; the probe pass reuses the lightmap bake's photon cast and lattice)");
             if (_n.HasValue) Guards.AssertWorker(_n.Value);
             if (_m.HasValue) Guards.AssertWorker(_m.Value);
             if (_n.HasValue && _m.HasValue && _n.Value == _m.Value) Refuse("the probe worker must differ from the lightmap worker");
@@ -763,6 +779,15 @@ namespace H2GpuLightmapper.Pipeline
                 // Draft Super has exactly one route: the tags-only chain. Without it (or the app's Python) the bake is refused, never run on the capture path
                 var dtc = TagChain.DecideDraft(_host, _rt, _o, _n, null, dry);
                 if (!dtc.Use) Refuse("Draft Super: " + dtc.Why + " -- Draft Super never falls back to the capture path. Nothing was written.");
+            }
+
+            else if (_o.LowSeamApplies && !_o.ReuseCapture)
+            {
+                // 1.8.0: our own charter exists only in the tags-only chain; without the chain the bake is refused, never run with the original tool's patches
+                string lw = TagChain.RouteWhyNot(_o, false);
+                bool packed = dry && _host.Manifest != null && _host.Manifest.InstComponent.Has(TagChain.InstFolder + "/" + TagChain.DriverName);       // a dry run does not unpack the runtime
+                if (lw == null && !packed) { var ltc = TagChain.Decide(_host, _rt, _o, false, _n, null); if (!ltc.Use) lw = ltc.Why; }
+                if (lw != null) Refuse(BakeOptions.LowSeamLabel + " needs the bake from the tags: " + lw + ". Nothing was written.");
             }
 
             // ---- unfinished installs / restores (review fixes, findings 1 + 6): a marker of THIS lightmap, or in a farm this
@@ -1063,6 +1088,8 @@ namespace H2GpuLightmapper.Pipeline
                 run.Line += l => { if (l != null && l.Kind != LineKind.Shell && l.Text != null) NoteWriteBackFallback(run, l.Text); };
                 // 0.6.6: a tolerated stage deviation (lmw_validate WARN, texels filled under lit UVs) is a visible warning too -- the stage installs
                 run.Line += l => { if (l != null && l.Kind != LineKind.Shell && l.Text != null) NoteStageWarning(run, l.Text); };
+                // 1.8.0: a quality fallback (older direction lookup, a texture read another way, probe terms left out) is a visible warning too
+                run.Line += l => { if (l != null && l.Kind != LineKind.Shell && l.Text != null) NoteQualityWarning(run, l.Text); };
                 run.StatusChanged += OnStatus;
                 bool cancelledEarly;
                 lock (_lock) cancelledEarly = _cancel;
@@ -1188,6 +1215,12 @@ namespace H2GpuLightmapper.Pipeline
                 {
                     reason = (reason != null ? reason + "; " : "") + string.Join("; ", sws);
                     lock (run.Status) run.Status.Extra["stageWarnings"] = sws.Cast<object>().ToList();
+                }
+                var qws = QualityWarnings;
+                if (qws.Count > 0)
+                {
+                    reason = (reason != null ? reason + "; " : "") + string.Join("; ", qws);
+                    lock (run.Status) run.Status.Extra["qualityWarnings"] = qws.Cast<object>().ToList();
                 }
                 // 1.0: instanced geometry with no visible geometry (the bake still ends as it ended: it is a warning only)
                 var eis = EmptyInstanceWarnings;
@@ -1407,7 +1440,10 @@ namespace H2GpuLightmapper.Pipeline
                 // r31: the bake from the tags; any refusal or failure -> ONE plain line, a cleared worker folder, then the capture path below (1.5.1)
                 string why = TryCaptureless(plan, s);
                 if (why == null) return true;
+                if (_o.LowSeamApplies)       // 1.8.0: the capture path would make the original tool's patches
+                    throw new StepFailedException("the bake from the tags did not work (" + why + "), and \"" + BakeOptions.LowSeamLabel + "\" exists only there. Nothing was written to your tags. Untick it to bake with the original tool's lightmap patches.");
                 Run.Warn(TagChain.FallbackPrefix + why + " -- baking with the capture path instead (as 1.5.1)");
+                lock (_lock) _qualitySeen.RemoveAll(x => x.FromChain);      // 1.8.0: that capture is thrown away; its warnings do not describe this bake
                 _capturelessNote = "capture path (the bake from the tags was not used: " + why + ")";
                 lock (Run.Status) { if (_capturelessRec != null) _capturelessRec.Add("used", false).Add("fallback", why); }
                 string clr = ClearFolder(s.CaptureOut, "the worker folder");
@@ -1580,6 +1616,7 @@ namespace H2GpuLightmapper.Pipeline
                 {
                     if (l == null) return;
                     Run.Shell("chain| " + l);
+                    NoteQualityWarning(Run, l);        // 1.8.0: a Shell line is not looked at by the run's own listeners
                     if (l.StartsWith("TAGCHAIN-ENGINE-GO", StringComparison.Ordinal)) { goAt = sw.Elapsed.TotalSeconds; go.Set(); }
                     else if (l.StartsWith("TAGCHAIN-DONE", StringComparison.Ordinal)) doneLine = l;
                     else if (l.StartsWith("TAGCHAIN-FAILED:", StringComparison.Ordinal) || l.StartsWith("TAGCHAIN-REFUSED:", StringComparison.Ordinal))
@@ -1726,6 +1763,11 @@ namespace H2GpuLightmapper.Pipeline
         /// <param name="resultWhy">the run's result text ("installed by ..."); null when the layer text says it (withoutLayer)</param>
         private void RunProductionWriteBack(BakePlan plan, bool skipCapture, PlanStep captureFrom, string headline, string resultWhy, bool withoutLayer)
         {
+            // 1.8.0: the tool's own write-back would write its own patches; the lighting of ours cannot be put there. (withoutLayer = the direct writer without the AO
+            // layer: allowed, and it gets -NoAutoFallback.)
+            if (_o.LowSeamApplies && !withoutLayer)
+                throw new StepFailedException("the direct tag writer could not write this lightmap (" + (resultWhy ?? headline) + "), and the original tool's write-back cannot be used with \"" + BakeOptions.LowSeamLabel
+                                              + "\". Nothing was written to your tags. Untick it to bake with the original tool's lightmap patches.");
             // 0.6.8 RC (F1): preflight only WARNS about the fallback's own backup paths (gpu_bake -WriteBack backs up into the farm and
             // _TAGBAK_auto, both MAX_PATH-bound). If this bake really needs the fallback and those paths do not fit, stop HERE, before the
             // fallback process starts: nothing has been written to the tags yet.
@@ -1830,6 +1872,7 @@ namespace H2GpuLightmapper.Pipeline
             try
             {
                 var id = CaptureIdentity.For(_o, _host.Manifest, _root, BakePlanner.GpuBakeRel(_o, _host.Manifest), skyHi, _toolMd5 ?? CaptureIdentity.Md5OrNull(Path.Combine(_root, "tool_fast.exe")));
+                id.LowSeamCharts = _o.LowSeamApplies && s.Params.Has("captureless");        // 1.8.0: only the chain has our charter; also right for a probe-ready lightmap capture (skyHi)
                 var fp = TagsFingerprint.ComputeWithHashes(_root, _set, _o.ScenarioRel, _o.Bsp);     // 0.6.6: + an md5 on the bake-relevant files, so an identical re-save is not "changed"
                 string why = CaptureRecord.Write(s.CaptureOut, id, _o.ScenarioRel, _o.Bsp, s.CaptureWorker.Value, Run.RunTag, fp, DateTime.Now);
                 Run.Shell(why ?? "capture record written: " + CaptureRecord.PathIn(s.CaptureOut) + " (" + id.Describe() + ", " + fp.Count + " tag files fingerprinted, " + fp.HashedCount + " with a content hash)");
@@ -1902,13 +1945,13 @@ namespace H2GpuLightmapper.Pipeline
         {
             string why = StageProblem(s.Params.Str("report"), s.Params.Str("skeleton"), Run.Status.StartedUtc);
             if (why == null) { Run.Shell("the direct writer's stage is ready"); return true; }
-            // review fix (finding 9): name EVERY layer the fallback drops -- on a probe BSP the production write-back also resets
-            // the BSP's light probes to zero (as `tool lightmaps` does), not just AO
+            // review fix (finding 9): name EVERY layer the fallback drops -- on a probe BSP the production write-back also leaves
+            // the BSP's light probes unbaked (wrong values), not just AO
             bool dropsProbes = plan.ProbePath, dropsAo = _o.Ao;
             string layer = LayerText();
             Run.Shell("*** " + why + " -- this map fell back to the tool writer; " + layer + " need(s) the direct writer");
             if (!plan.Install) throw new StepFailedException(why + ": " + layer + " need(s) the direct writer's stage (this map fell back to the tool writer); nothing was written");
-            string probeText = dropsProbes ? " and RESETS this BSP's " + _points + " light probe(s) to zero, as `tool lightmaps` does" : "";
+            string probeText = dropsProbes ? " and leaves this BSP's " + _points + " light probe(s) NOT baked (their values will be wrong)" : "";
             var pr = new Prompt
             {
                 Kind = PromptKind.InstallWithoutLayer, Title = "Install without " + layer + "?", DropsAo = dropsAo, DropsProbes = dropsProbes, ProbePoints = _points,

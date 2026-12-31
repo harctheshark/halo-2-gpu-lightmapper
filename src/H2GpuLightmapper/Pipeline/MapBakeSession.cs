@@ -572,7 +572,7 @@ namespace H2GpuLightmapper.Pipeline
             }
 
             // ---- light probes: the scenario's probe points (read from the map's scenario); Standard bakes them when there are any, Lightprobes only needs them,
-            // Lightmap Only resets them to zero (as `tool lightmaps` does) -- the same three behaviours as for a scenario
+            // Lightmap Only bakes them too (1.8.0) -- the same as for a scenario
             int points = 0;
             var mq = MapQuery.Run(_rt.PyExe, MapQuery.Args(Path.Combine(_rt.InstDir, InstLayout.TagIoDir), Path.Combine(overlayRoot, "tags", _scenarioRel + ".scenario"), _bsp,
                                                         Path.Combine(overlayRoot, "tags", BakeOptions.BspFolder(_scenarioRel), Path.GetFileName(_scenarioRel) + "_" + _bsp + "_lightmap.scenario_structure_lightmap")), _realWork, _env);
@@ -591,8 +591,7 @@ namespace H2GpuLightmapper.Pipeline
                     + "the map's tag under its own name");
             else mapLtmp = null;
             bool probeWorker = BakePlanner.NeedsProbes(_o, points);
-            Say("  light probes: the BSP has " + points + " probe point(s)" + (_o.Mode == BakeMode.Lightmap && points > 0 ? " -- Lightmap Only RESETS them to zero in the output map (as `tool lightmaps` does)" :
-                points > 0 && probeWorker ? " -- baked as for a scenario" : ""));
+            Say("  light probes: the BSP has " + points + " probe point(s)" + (points > 0 && probeWorker ? " -- baked as for a scenario" : ""));
             if (probeWorker)
             {
                 if (_o.ProbeWorker.HasValue) _pworker = _o.ProbeWorker.Value;
@@ -748,7 +747,7 @@ namespace H2GpuLightmapper.Pipeline
             sb.AppendLine("  bsp         " + (string.IsNullOrWhiteSpace(_o.Bsp) ? "(decided from the map: the only bsp, or --bsp NAME)" : _o.Bsp));
             sb.AppendLine("  options     " + _o.Summary());
             sb.AppendLine("  layers      " + (_o.Mode == BakeMode.Probes ? "Lightprobes only: no lightmap is baked; the probes are written into the map's own lightmap tag (the only tag besides the structure bsp that is injected)"
-                                                  : "lightmap" + (_o.Mode == BakeMode.Standard ? " + light probes when the BSP has probe points (decided from the map's scenario by a real run)" : " only (Lightmap Only: a BSP with probe points has them reset to zero, as tool lightmaps does)")
+                                                  : "lightmap + light probes when the BSP has probe points (decided from the map's scenario by a real run)"
                                                     + (_o.Ao ? " + ambient occlusion (strength " + _o.AoStrength.ToString(CultureInfo.InvariantCulture) + ", exponent " + _o.AoExponent.ToString(CultureInfo.InvariantCulture) + "; run by the same gpu_ao steps as for a scenario)" : "")));
             if (_vista)
                 sb.AppendLine("  vista       the input is a Halo 2 Vista map: h2conv converts it to its MCC form (kept in the temp folder), the bake and the injection run on that, and "

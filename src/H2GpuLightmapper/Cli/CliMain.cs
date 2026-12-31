@@ -34,20 +34,20 @@ namespace H2GpuLightmapper.Cli
         [--quality low|super|custom|draft] [--photons N --rays M [--direct-samples K]] [--mode standard|probes|lightmap|ao|stitch]
         [--ao [--ao-strength X] [--ao-exponent Y]] [--force] [--reuse-capture] [--capture-path] [--no-overlap] [--no-install] [--yes]
         [--ao-fallback stop|install] [--probes-fallback stop|install] [--install-retries N [--install-retry-wait-s S]]
-        [--responsive] [--exact-vertex-lighting] [--scenery-permutation-fix] [--stitch-seams] [--write-p8]
+        [--responsive] [--scenery-permutation-fix] [--stitch-seams] [--write-p8]
         [--dry-run [--json] [--probe-points N] [--assume-vram-mb N [--assume-other-vram-mb N]]]
   ""H2 GPU Lightmapper.exe"" --cli bake --h2ek DIR --map FILE.map [--bsp B] [--map-out OUT.map] [--vista-out yes|no] [--sky-cubemap SKY=BITMAP|none|auto ...]
         [--quality low|super|custom] [--photons N --rays M [--direct-samples K]] [--mode standard|probes|lightmap] [--ao [--ao-strength X --ao-exponent Y]]
-        [--responsive] [--exact-vertex-lighting] [--scenery-permutation-fix] [--stitch-seams] [--write-p8] [--dry-run [--json]]
+        [--responsive] [--scenery-permutation-fix] [--stitch-seams] [--write-p8] [--dry-run [--json]]
         --direct-samples K (1-64, Custom quality only, opt-in): each sun, sky-light and surface-light pass runs K times with different random numbers and
         the results are averaged, which smooths grain in direct light (K = 4 halves it; those passes take K times as long). Same lighting, less grain;
         not the 2004 tool's exact noise pattern.
         Bakes the lightmap straight from a compiled .map (an MCC map built with the Halo 2 Editing Kit, self-contained; or a Vista map, below) and writes a COPY of the
         map with only the lightmap and its bitmap replaced, next to the input as <name>_gpulm.map (or --map-out; the input is never modified, an earlier output is set
         aside as .old_<time>). The map's lightmapper inputs are read into a temporary folder under the work folder (removed after the run) and baked in a real-copy overlay of
-        the kit; the live tags are not written. Stock maps (compressed, textures.dat) are refused. Ambient occlusion (--ao), light probes (--mode standard on a
-        BSP with probe points, or --mode probes = the lightmap tag only changes) and the quality options work as for a scenario; --mode lightmap on a probe BSP
-        resets its probes to zero, like tool lightmaps. --bsp is needed when the scenario has several. A sky with cube map power scale > 0 but no cube map reference (compiled maps
+        the kit; the live tags are not written. Stock maps (compressed, textures.dat) are refused. Ambient occlusion (--ao), light probes (--mode standard or lightmap on a
+        BSP with probe points, or --mode probes = the lightmap tag only changes) and the quality options work as for a scenario.
+        --bsp is needed when the scenario has several. A sky with cube map power scale > 0 but no cube map reference (compiled maps
         lose it) takes the automatic choice: your kit's own copy of that sky decides (its cube map, or none when it has none), else the kit's sky with the same
         sky model; with neither it is left empty with a warning (about 30% darker on headlong);
         --sky-cubemap <sky tag name or its last part>=<cube-map bitmap tag path | none | auto> sets it per sky (repeatable).
@@ -88,15 +88,14 @@ namespace H2GpuLightmapper.Cli
   scenario / BSP has no lightmap yet or the lightmap does not belong to the BSP. Not the original tool's output; not for a .map bake.
   --quality draft = Draft Super (1.7.0): a fast, fully path-traced lightmap (DirectX ray tracing) built from your tags. NOT faithful to the original tool
   (Super is the exact tier). Needs a DirectX 12 GPU with ray tracing tier 1.1 (RTX 20-series / RX 6000 or newer); without one it is refused before anything
-  is written. Lightmap only: AO, light probes, --mode ao|stitch|probes, a .map bake, --capture-path, --reuse-capture, --exact-vertex-lighting,
+  is written. It bakes the lightmap and its light probes; AO, --mode ao|stitch|probes, a .map bake, --capture-path, --reuse-capture,
   --scenery-permutation-fix, --fill-wide-holes, --rebake-hint and the Custom settings are refused with one line each; it never falls back to another path.
-  Defaults (reset every launch): --quality super, --mode standard, AO off (strength 1.0, exponent 0.5), exact vertex lighting on, a new capture, install.
+  Defaults (reset every launch): --quality super, --mode standard, AO off (strength 1.0, exponent 0.5), a new capture, install.
   AO and light probes need the direct tag writer's stage; when a map falls back to the tool writer the bake stops (exit 3),
-  or with --ao-fallback install (AO) / --probes-fallback install (light probes: they are RESET to zero, like tool lightmaps)
+  or with --ao-fallback install (AO) / --probes-fallback install (light probes: they are NOT baked and their values are wrong)
   the lightmap is installed WITHOUT them (the production write-back on the same capture); each dropped layer needs its flag.
-  Light probes (Standard on a probe BSP, --mode probes) need a build whose payload passed gate T4 for its engine (MANIFEST
-  features.probes; dev: --dev-probes); without it, on a probe BSP use --mode lightmap, which resets that BSP's probes to zero
-  like tool lightmaps.
+  Light probes (Standard or Lightmap Only on a probe BSP, --mode probes) need a build whose payload passed gate T4 for its engine (MANIFEST
+  features.probes; dev: --dev-probes); without it a probe BSP is refused, because its light probes would be wrong.
   Restore picks the newest backup that differs from the live set; --list shows them all, --from NAME picks one.
   --reuse-capture with changed tags since the capture needs --yes (the changed tags are listed).
   --install-retries N (0-20, default 0): when the shell's install finds the lightmap files in use (Sapien / Guerilla holds one;
@@ -117,9 +116,9 @@ namespace H2GpuLightmapper.Cli
   is split into short pieces so the desktop, videos and games stay smooth; the lightmap is identical, the bake takes longer). Off = the
   argv is exactly what it was before the option existed. The AO trace and the light probe bake run through driver scripts; they get
   GPULM_RESPONSIVE=1 in their environment.
-  --exact-vertex-lighting = the window's Advanced settings ""2004 Exact Vertex Lighting?"": every gpu_bake of the bake gets -ExactVertexLighting
-  (the tag writer re-runs the CPU's 7-probe per-vertex visibility gate, so the vertex-lit records match the 2004 tool more closely; ON BY DEFAULT since 1.7.4 (not for Draft);
-  it adds a few seconds to the tag writer; the lightmap bitmaps are unchanged). --no-exact-vertex-lighting turns it off.
+  --low-seam-charts = the window's Advanced settings ""Fewer lightmap seams (Experimental)"": the lightmap patches are cut by our own charter instead of
+  the original tool's, so there are far fewer seams. Not the original tool's layout. It needs the bake from the tags (not --map, not --capture-path); if
+  that cannot run, the bake stops instead of using the tool's patches. --reuse-capture needs a capture made with the same setting.
   --stitch-seams = the window's Advanced settings ""Stitch lightmap seams (Experimental)"": every gpu_bake of the bake gets -StitchSeams and the AO
   layer's stage gets --stitch-seams: the tag writer changes the texels next to lightmap seams so both sides agree, which removes the hard straight lines
   a coarse lightmap shows where two lightmap patches meet on a flat surface (shadows elsewhere keep their sharpness). Not the original tool's output.
@@ -279,10 +278,11 @@ namespace H2GpuLightmapper.Cli
             o.ProbeOwnCapture = a.Has("--probe-own-capture");      // 1.4.0 dev opt-out: the probe worker makes its own capture (the flow before 1.4.0)
             o.Fixes = !a.Has("--dev-no-fixes");
             o.Responsive = a.Has("--responsive");
-            o.ExactVertexLighting = a.Has("--exact-vertex-lighting") || (!a.Has("--no-exact-vertex-lighting") && o.Quality != Quality.Draft);     // 1.7.4: on by default (not for Draft)
+            o.ExactVertexLighting = !a.Has("--no-exact-vertex-lighting");     // 1.8.0: always on; the off switch is for A/B tests, --exact-vertex-lighting is still accepted (old scripts) and changes nothing
             if (a.Has("--exact-vertex-lighting") && a.Has("--no-exact-vertex-lighting")) a.Errors.Add("--exact-vertex-lighting and --no-exact-vertex-lighting cannot both be given");
             o.SceneryPermutationFix = a.Has("--scenery-permutation-fix");
             o.StitchSeams = a.Has("--stitch-seams");             // 1.5: -StitchSeams on the lightmap bakes (Advanced "Stitch lightmap seams (Experimental)")
+            o.LowSeamCharts = a.Has("--low-seam-charts");        // 1.8.0: our own charter in the tags-only chain (Advanced "Fewer lightmap seams (Experimental)")
             o.WriteP8 = a.Has("--write-p8");                     // 1.7.2: H2LM_WRITE_P8=1 on every engine process (Advanced "Also Write P8 Pallets?")
             o.FillWideHoles = a.Has("--fill-wide-holes");          // 1.4.0: -FillWideHoles 16 on the lightmap bakes (Advanced "Fill wide dark holes")
             o.RebakeHint = a.Has("--rebake-hint");        // 0.6.8: GPULM_SKY_HINT=1 on reuse bakes (Advanced "Re-bake speedup")
@@ -300,7 +300,7 @@ namespace H2GpuLightmapper.Cli
 
         private static readonly string[] BakeValues = { "--h2ek", "--scenario", "--bsp", "--map", "--map-out", "--vista-out", "--quality", "--photons", "--rays", "--direct-samples", "--mode", "--ao-strength", "--ao-exponent", "--ao-fallback", "--probes-fallback",
             "--worker", "--probe-worker", "--dev-max-calls", "--probe-points", "--assume-vram-mb", "--assume-other-vram-mb", "--lock-wait-min", "--lock-poll-s", "--cancel-file", "--install-retries", "--install-retry-wait-s", "--dev-simulate-quarantine" };
-        private static readonly string[] BakeSwitches = { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--no-exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--write-p8", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" };
+        private static readonly string[] BakeSwitches = { "--ao", "--force", "--reuse-capture", "--capture-path", "--no-overlap", "--no-install", "--yes", "--responsive", "--exact-vertex-lighting", "--no-exact-vertex-lighting", "--scenery-permutation-fix", "--stitch-seams", "--low-seam-charts", "--write-p8", "--rebake-hint", "--probe-own-capture", "--fill-wide-holes", "--force-compat", "--assume-no-fp64", "--dry-run", "--json", "--dev-no-fixes", "--dev-skip-preflight", "--dev-skip-gpucheck", "--reuse-unrecorded", "--dev-keep-mapbake-temp", "--dev-no-stage" };
         private static readonly string[] BakeMulti = { "--sky-cubemap" };
 
         private static int Bake(string[] args, int start)

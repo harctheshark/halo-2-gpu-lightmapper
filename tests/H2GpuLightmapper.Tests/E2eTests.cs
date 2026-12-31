@@ -45,11 +45,11 @@ namespace H2GpuLightmapper.Tests
             yield return T("e2e: Restore previous lightmap; an unfinished install refuses bakes until --recover undoes it", RestoreRecover);
             yield return T("e2e: another bake holds the GPU lock -> WAITING, then gives up (exit 3); the foreign lock untouched", LockWait);
             yield return T("e2e: doctor / status / cancel verbs; real preflight refuses a root without tool_fast (exit 2)", DoctorStatus);
-            yield return T("fix e2e: probes gated on T4: Standard on triplicate refused (nothing written), Lightmap Only bakes there", ProbesGated);
+            yield return T("fix e2e: probes gated on T4: Standard on triplicate refused (nothing written), and Lightmap Only too (1.8.0: it bakes the probes)", ProbesGated);
             yield return T("fix e2e: restore / undo / --recover refused while a bake is live or the GPU lock is held", RestoreGuarded);
             yield return T("fix e2e: undo + restore after a FAILED bake: the failed run is skipped, the pre-install state comes back", UndoSkipsFailed);
             yield return T("fix e2e: a tool write-back marker refuses only its own BSP; --recover restores that set and clears it", ToolMarkerScoped);
-            yield return T("fix e2e: install without the layers on a probe BSP needs --probes-fallback (probes reset named)", ProbesFallback);
+            yield return T("fix e2e: install without the layers on a probe BSP needs --probes-fallback (the unbaked probes named)", ProbesFallback);
             yield return T("fix e2e: --dev-skip-preflight still refuses an unsupported tool_fast; cleanup-alias verb", SkipPreflightTool);
             yield return T("V6 e2e: the ltmp held (share 0) at the shell's install -> exit 2 -> no retry without the flag (exit 3, nothing changed); --install-retries -> retried and installed", AoInstallHeld);
             yield return T("R1 e2e: stage-only Lightmap Only whose direct writer made no stage (or only an older one) -> FAILED (exit 3), never DONE", StageOnlyNoStage);
@@ -330,12 +330,15 @@ namespace H2GpuLightmapper.Tests
             var no = C.Bake(r, "--scenario", Tri, "--bsp", "triplicate");
             Assert.Eq(2, no.Exit, "Standard on a probe BSP refused without --dev-probes: " + no);
             Assert.Contains(no.Out, "11 light probe point(s) and light probes are not released yet", "names the point count");
-            Assert.Contains(no.Out, "use Lightmap Only", "and the way forward");
+            Assert.Contains(no.Out, "would hold wrong light probes", "and why nothing was started");
             Assert.True(!Directory.Exists(Path.Combine(r.Work, "_TAGBAK_ui")) && !Directory.Exists(Path.Combine(r.Work, @"standalone\runs")), "refused before any write (no backup, no run)");
             var p = C.Bake(r, "--scenario", Tri, "--bsp", "triplicate", "--mode", "probes");
             Assert.Eq(2, p.Exit, "Lightprobes refused: " + p);
-            Ok(C.Bake(r, "--scenario", Tri, "--bsp", "triplicate", "--mode", "lightmap"), "Lightmap Only on the probe BSP");
-            Assert.True(Md5(r.TriLtmp) != before, "baked");
+            // 1.8.0: Lightmap Only bakes the light probes too, so it is refused here for the same reason (it used to bake, with wrong probes)
+            var lo = C.Bake(r, "--scenario", Tri, "--bsp", "triplicate", "--mode", "lightmap");
+            Assert.Eq(2, lo.Exit, "Lightmap Only refused: " + lo);
+            Assert.Contains(lo.Out, "would hold wrong light probes", "the same reason");
+            Assert.Eq(before, Md5(r.TriLtmp), "the lightmap is untouched");
         }
 
         private static void RestoreGuarded()
@@ -415,7 +418,7 @@ namespace H2GpuLightmapper.Tests
             File.WriteAllText(Path.Combine(r.Farm(200), "writeback_in_progress.txt"),
                 "started 10/14/2026 02:00:00; previous tags: " + Path.Combine(r.Farm(200), "tag_backup_before_writeback") + " (3 files from " + r.CycDir + "\\" + CycPrefix + "*). Copy them back if the new tag is broken.");
             File.WriteAllText(r.CycLtmp, "HALF WRITTEN by the tool");
-            var other = C.Bake(r, "--scenario", Tri, "--bsp", "triplicate", "--mode", "lightmap", "--no-install");
+            var other = C.Bake(r, "--scenario", Tri, "--bsp", "triplicate", "--mode", "lightmap", "--dev-probes", "--no-install");
             Assert.Eq(0, other.Exit, "another BSP still bakes (the marker is not about it): " + other);
             Assert.Contains(other.Out, "another lightmap; this bake goes ahead", "with a note");
             var mine = C.Bake(r, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap");
@@ -436,7 +439,7 @@ namespace H2GpuLightmapper.Tests
             var orig = SetMd5(r.TriDir, "triplicate_triplicate_lightmap");
             var ao = C.Bake(r, "--scenario", Tri, "--bsp", "triplicate", "--dev-probes", "--ao-fallback", "install");
             Assert.Eq(3, ao.Exit, "--ao-fallback alone never drops the probes: " + ao);
-            Assert.Contains(ao.Out, "RESETS this BSP's 11 light probe(s) to zero", "the prompt names the probe reset (finding 9)");
+            Assert.Contains(ao.Out, "leaves this BSP's 11 light probe(s) NOT baked", "the prompt names the probes (finding 9)");
             Assert.Contains(ao.Out, "--probes-fallback install", "and the flag that allows it");
             foreach (var kv in orig) Assert.Eq(kv.Value, Md5(Path.Combine(r.TriDir, kv.Key)), "untouched " + kv.Key);
             var go = Ok(C.Bake(r, "--scenario", Tri, "--bsp", "triplicate", "--dev-probes", "--probes-fallback", "install"), "install without the probes");
@@ -766,6 +769,13 @@ namespace H2GpuLightmapper.Tests
             Assert.Eq(true, pj.Bool("reuseLightmapCapture"), "lightmap capture reusable");
             Assert.Eq(true, pj.Bool("reuseProbeCapture"), "probe capture reusable");
             Assert.True(pj.Arr("steps").OfType<JObj>().Single(s => s.Str("id") == "probe-bake").Arr("args").Cast<string>().Contains("--skip-capture"), "--skip-capture for probes");
+            // 1.8.0: Lightmap Only on the same BSP: the real map query, the probe pass, the merge, one install -- the same calls as Standard
+            var r2 = C.NewRoot();
+            var lo = Ok(C.Bake(r2, "--scenario", Tri, "--bsp", "triplicate", "--mode", "lightmap", "--dev-probes"), "Lightmap Only on triplicate");
+            Assert.Seq(r.Calls().Select(c => c.Str("tool")).ToList(), r2.Calls().Select(c => c.Str("tool")).ToList(), "Lightmap Only: the same tools in the same order");
+            byte[] b2 = File.ReadAllBytes(r2.TriLtmp);
+            Assert.Eq("SHSHSHSH", System.Text.Encoding.ASCII.GetString(b2, b2.Length - 8, 8), "Lightmap Only: the installed lightmap holds the baked probes");
+            Assert.NotContains(lo.Out, "to zero", "Lightmap Only: no wrong text");
         }
 
         private static void ProbesOnly()
@@ -865,7 +875,7 @@ namespace H2GpuLightmapper.Tests
             Ok(off, "unticked bake");
             var bOff = r.Calls("gpu_bake").Single();
             Assert.True(!bOff.Arr("bound").Cast<string>().Any(x => x.StartsWith("ExactVertexLighting=") || x.StartsWith("Responsive=")), "unticked: neither switch bound");
-            Assert.True(!off.Out.Contains("exact vertex lighting"), "unticked: the log does not mention exact vertex lighting");
+            Assert.Contains(off.Out, "exact vertex lighting OFF (dev)", "the dev switch-off is named in the log");
             var r2 = C.NewRoot();
             var on = C.Bake(r2, "--scenario", Cyc, "--bsp", "cyclotron", "--mode", "lightmap", "--no-install", "--responsive", "--exact-vertex-lighting");
             Ok(on, "both options bake");
@@ -873,7 +883,7 @@ namespace H2GpuLightmapper.Tests
             var argv = bOn.Arr("argv").Cast<string>().ToList();
             Assert.True(argv.Contains("-Responsive") && argv.Contains("-ExactVertexLighting"), "gpu_bake got both: " + string.Join(" ", argv));
             Assert.True(bOn.Arr("bound").Cast<string>().Contains("ExactVertexLighting=True") && bOn.Arr("bound").Cast<string>().Contains("Responsive=True"), "both switches bound");
-            Assert.Contains(on.Out, "exact vertex lighting on", "the plan / log says 'exact vertex lighting on'");
+            Assert.True(!on.Out.Contains("exact vertex lighting"), "on is how it bakes: the log says nothing about it");
             Assert.Contains(on.Out, "responsive on", "and 'responsive on'");
             // AO on: the AO layer's final stage is written by gpu_ao stage -> it gets --exact-vertex-lighting too (P6b); the AO trace / apply do not
             var r3 = C.NewRoot();
@@ -1100,7 +1110,7 @@ namespace H2GpuLightmapper.Tests
             Assert.Eq(Path.Combine(r4.Tags, @"scenarios\multi\triplicate\triplicate.scenario_structure_bsp"), ArgAfter(ArgvOf(r4.Calls("lmw_validate").Single()), "--bsp"), "probes-only validate: the referenced BSP");
             Assert.Eq(1, r4.Calls("gpu_lightprobes").Count, "one probe driver run");
 
-            // 5. probes with a payload whose probe driver has no marker: refused (AO-only payload and the 0.6.4 payload); Lightmap Only on the same BSP still bakes
+            // 5. probes with a payload whose probe driver has no marker: refused (AO-only payload and the 0.6.4 payload); 1.8.0: Lightmap Only too (it bakes the probes)
             foreach (var pay in new[] { v064, aoOnly })
             {
                 var r5 = XTriRoot();
@@ -1108,8 +1118,11 @@ namespace H2GpuLightmapper.Tests
                 Assert.Eq(2, d.Exit, "refused: " + d);
                 Assert.Contains(d.Out, Sentence, "plain reason (probes)");
                 Assert.Eq(0, r5.Calls("gpu_bake").Count, "gpu_bake never started");
-                var ok = Ok(DfBake(pay, XTriRoot(), "--scenario", Tri2, "--bsp", "triplicate", "--mode", "lightmap", "--no-install"), "Lightmap Only on the same BSP still works");
-                Assert.Eq("scenarios\\multi\\triplicate\\triplicate", BspRelOf(ok), "the other-folder BSP");
+                var r5b = XTriRoot();
+                var lo = DfBake(pay, r5b, "--scenario", Tri2, "--bsp", "triplicate", "--mode", "lightmap", "--dev-probes", "--no-install");
+                Assert.Eq(2, lo.Exit, "Lightmap Only refused too: " + lo);
+                Assert.Contains(lo.Out, Sentence, "Lightmap Only: the same plain reason");
+                Assert.Eq(0, r5b.Calls("gpu_bake").Count, "Lightmap Only: gpu_bake never started");
             }
 
             // 6. AO on a payload with both markers but the probe layer not asked: no probe driver call; probes in the same bake need the probe marker (aoOnly refused above)
